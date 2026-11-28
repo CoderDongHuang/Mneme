@@ -47,7 +47,8 @@ def ts_type(schema):
         return f"Array<{ts_type(schema['items'])}>"
     if kind == "object":
         if "properties" not in schema:
-            return f"Record<string, {ts_type(schema['additionalProperties'])}>"
+            value_schema = schema.get("additionalProperties")
+            return f"Record<string, {ts_type(value_schema)}>" if value_schema else "Record<string, unknown>"
         required = schema.get("required", [])
         return "{ " + "; ".join(f"{key}{'' if key in required else '?'}: {ts_type(value)}"
                                  for key, value in schema["properties"].items()) + " }"
