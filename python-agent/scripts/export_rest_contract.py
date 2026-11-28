@@ -9,11 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
+    names = ("gateway-result", "chat-session", "knowledge-base", "profile", "preferences", "settings-model", "review", "quiz", "task-center", "analytics")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--only", choices=("task-center",))
+    parser.add_argument("--only", choices=names)
     args = parser.parse_args()
-    names = ("gateway-result", "chat-session", "knowledge-base", "profile", "preferences", "settings-model", "review", "quiz", "task-center")
     for name in (args.only,) if args.only else names:
         schema = json.loads((ROOT / f"contracts/{name}.schema.json").read_text(encoding="utf-8"))
         definitions = schema.get("$defs", {schema.get("title"): schema})

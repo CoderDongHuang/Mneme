@@ -15,7 +15,9 @@ const refreshButton = () => screen.getByRole('button', { name: '刷新学习分�
 beforeEach(() => api.mockReset())
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 test('empty evidence stays empty and feedback references a persisted answer', async () => {
-  api.mockResolvedValue({ topics: [], daily: [], feedback_summary: [], feedback: [], trace_quality: { status: 'unavailable' }, answers: [{ id: 44, excerpt: '回答摘录' }] })
+  api.mockResolvedValueOnce({ topics: [], daily: [], feedback_summary: [], feedback: [], trace_quality: { status: 'unavailable' }, answers: [{ id: 44, excerpt: '回答摘录' }] })
+    .mockResolvedValueOnce({ status: 'saved' })
+    .mockResolvedValue({ topics: [], daily: [], feedback_summary: [], feedback: [], trace_quality: { status: 'unavailable' }, answers: [{ id: 44, excerpt: '回答摘录' }] })
   render(<MemoryRouter><AnalyticsPage /></MemoryRouter>)
   const user = userEvent.setup()
   await user.click(await screen.findByText('检索质量与回答反馈'))
@@ -109,6 +111,17 @@ test('save success survives a failed background refresh and retains the feedback
   expect(screen.getByLabelText('备注', { exact: true })).toHaveValue('保留反馈草稿')
   expect(screen.getByRole('button', { name: '保存反馈' })).toBeDisabled()
   expect(exportButton()).toBeDisabled()
+})
+
+test('a mismatched mutation receipt is reported as uncertain and never shown as success', async () => {
+  api.mockResolvedValueOnce(empty()).mockResolvedValueOnce({ status: 'deleted' })
+  mount()
+  fireEvent.click(await screen.findByText('检索质量与回答反馈'))
+  fireEvent.change(screen.getByLabelText('回答', { exact: true }), { target: { value: '44' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存反馈' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('反馈操作回执异常，请刷新核实后重试。')
+  expect(screen.queryByText('反馈已保存')).not.toBeInTheDocument()
+  expect(api).toHaveBeenCalledTimes(2)
 })
 
 test('a feedback error survives a successful read refresh and a manual retry works', async () => {
