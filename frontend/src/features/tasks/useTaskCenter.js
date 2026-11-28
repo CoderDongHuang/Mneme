@@ -2,24 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { endpoints, openNotificationStream } from '../../api/client'
 import { useSerialPoll } from '../../hooks/useSerialPoll'
 import { t } from '../../i18n'
-
-const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-const text = value => value == null || typeof value === 'string'
-const count = value => value == null || (Number.isSafeInteger(value) && value >= 0)
-const token = value => typeof value === 'string' && /^[\w.-]{1,100}$/.test(value)
-
-function validTasks(value) {
-  return Array.isArray(value) && new Set(value.map(item => item?.task_id)).size === value.length
-    && value.every(item => record(item) && token(item.task_id) && token(item.task_type) && token(item.status)
-      && ['file_name', 'error_message', 'created_at', 'updated_at', 'next_attempt_at'].every(key => text(item[key]))
-      && ['attempt_count', 'max_attempts'].every(key => count(item[key]))
-      && (item.aggregate_id == null || count(item.aggregate_id))
-      && (item.cleanup_report == null || typeof item.cleanup_report === 'string' || record(item.cleanup_report)))
-}
-function validLogs(value) {
-  return Array.isArray(value) && value.every(item => record(item) && token(item.operation_id)
-    && token(item.step) && token(item.status) && text(item.created_at) && text(item.error_message))
-}
+import { validOperations, validTaskActionReceipt, validTasks } from './taskValidation'
 
 function useTaskRead(read, valid, failure) {
   const revision = useRef(0)
@@ -47,7 +30,7 @@ function useTaskRead(read, valid, failure) {
 
 export default function useTaskCenter() {
   const tasks = useTaskRead(endpoints.tasks, validTasks, '任务列表加载失败。已有记录可能不是最新状态，请重试。')
-  const logs = useTaskRead(endpoints.operations, validLogs, '阶段记录加载失败。任务状态仍以列表为准，请重试。')
+  const logs = useTaskRead(endpoints.operations, validOperations, '阶段记录加载失败。任务状态仍以列表为准，请重试。')
   const refreshTasks = tasks.refresh, refreshLogs = logs.refresh
   const refresh = useCallback(() => { void refreshTasks(); void refreshLogs() }, [refreshTasks, refreshLogs])
   useEffect(() => { const stream = openNotificationStream(refresh); return () => stream.close() }, [refresh])
@@ -74,7 +57,7 @@ export default function useTaskCenter() {
       const send = kind === 'cancel' ? endpoints.cancelTask : endpoints.retryTask
       const receipt = await send(current.task_id, { signal: controller.signal })
       if (controller.signal.aborted || scope.current !== controller) return
-      if (!record(receipt) || !token(receipt.task_id)
+      if (!validTaskActionReceipt(receipt)
         || receipt.task_id !== current.task_id
         || !(kind === 'cancel' ? ['cancelling', 'cancelled'].includes(receipt.status) : receipt.status === 'retry')) {
         throw new Error(t('提交结果未确认，请刷新任务核实后再操作。'))

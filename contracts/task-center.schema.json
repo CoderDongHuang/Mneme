@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "$defs": {
+    "TaskRecord": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "task_type",
+        "status"
+      ],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "task_id": { "type": "string", "minLength": 1 },
+        "task_type": { "type": "string", "minLength": 1 },
+        "aggregate_id": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "status": { "type": "string", "minLength": 1 },
+        "attempt_count": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "max_attempts": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "error_code": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "error_message": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "created_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "updated_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "next_attempt_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "cleanup_report": {
+          "anyOf": [
+            { "type": "string" },
+            { "type": "object" },
+            { "type": "null" }
+          ]
+        },
+        "file_name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "TaskOperation": {
+      "type": "object",
+      "required": [
+        "operation_id",
+        "step",
+        "status"
+      ],
+      "properties": {
+        "operation_id": { "type": "string", "minLength": 1 },
+        "operation_type": { "type": "string", "minLength": 1 },
+        "aggregate_id": {
+          "anyOf": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "step": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "minLength": 1 },
+        "error_message": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "created_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "updated_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "TaskActionReceipt": {
+      "type": "object",
+      "required": ["task_id", "status"],
+      "properties": {
+        "task_id": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["retry", "cancelling", "cancelled"] }
+      }
+    }
+  }
+}
