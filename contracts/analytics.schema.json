@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "$defs": {
+    "AnalyticsCell": {
+      "anyOf": [
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "null" }
+      ]
+    },
+    "TraceValue": {
+      "anyOf": [
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "boolean" },
+        { "type": "null" }
+      ]
+    },
+    "TopicMetric": {
+      "type": "object",
+      "properties": {
+        "topic": { "$ref": "#/$defs/AnalyticsCell" },
+        "observations": { "$ref": "#/$defs/AnalyticsCell" },
+        "average_score": { "$ref": "#/$defs/AnalyticsCell" },
+        "success_rate": { "$ref": "#/$defs/AnalyticsCell" },
+        "early_score": { "$ref": "#/$defs/AnalyticsCell" },
+        "recent_score": { "$ref": "#/$defs/AnalyticsCell" }
+      }
+    },
+    "DailyMetric": {
+      "type": "object",
+      "properties": {
+        "day": { "$ref": "#/$defs/AnalyticsCell" },
+        "event_type": { "$ref": "#/$defs/AnalyticsCell" },
+        "observations": { "$ref": "#/$defs/AnalyticsCell" },
+        "average_score": { "$ref": "#/$defs/AnalyticsCell" }
+      }
+    },
+    "FeedbackSummary": {
+      "type": "object",
+      "properties": {
+        "outcome": { "$ref": "#/$defs/AnalyticsCell" },
+        "citation_rating": { "$ref": "#/$defs/AnalyticsCell" },
+        "reason": { "$ref": "#/$defs/AnalyticsCell" },
+        "observations": { "$ref": "#/$defs/AnalyticsCell" }
+      }
+    },
+    "FeedbackRecord": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/AnalyticsCell" },
+        "message_id": { "$ref": "#/$defs/AnalyticsCell" },
+        "outcome": { "$ref": "#/$defs/AnalyticsCell" },
+        "citation_rating": { "$ref": "#/$defs/AnalyticsCell" },
+        "reason": { "$ref": "#/$defs/AnalyticsCell" },
+        "note": { "$ref": "#/$defs/AnalyticsCell" }
+      }
+    },
+    "AnswerOption": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/AnalyticsCell" },
+        "excerpt": { "$ref": "#/$defs/AnalyticsCell" }
+      }
+    },
+    "TraceQuality": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/TraceValue" }
+    },
+    "AnalyticsSummary": {
+      "type": "object",
+      "required": ["topics", "daily", "feedback_summary", "feedback", "answers"],
+      "properties": {
+        "window_days": { "type": "integer", "minimum": 7, "maximum": 90 },
+        "topics": { "type": "array", "items": { "$ref": "#/$defs/TopicMetric" } },
+        "daily": { "type": "array", "items": { "$ref": "#/$defs/DailyMetric" } },
+        "feedback_summary": { "type": "array", "items": { "$ref": "#/$defs/FeedbackSummary" } },
+        "feedback": { "type": "array", "items": { "$ref": "#/$defs/FeedbackRecord" } },
+        "answers": { "type": "array", "items": { "$ref": "#/$defs/AnswerOption" } },
+        "trace_quality": { "anyOf": [{ "$ref": "#/$defs/TraceQuality" }, { "type": "null" }] }
+      }
+    },
+    "FeedbackRequest": {
+      "type": "object",
+      "required": ["message_id", "outcome", "citation_rating", "reason", "note"],
+      "properties": {
+        "message_id": { "type": "integer", "minimum": 1 },
+        "outcome": { "enum": ["helpful", "incorrect", "low_confidence", "refusal"] },
+        "citation_rating": { "enum": ["correct", "incorrect", "unclear", "not_applicable"] },
+        "reason": { "enum": ["none", "no_evidence", "irrelevant_sources", "unsafe_content", "other"] },
+        "note": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "FeedbackMutationReceipt": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["saved", "deleted"] }
+      }
+    }
+  }
+}

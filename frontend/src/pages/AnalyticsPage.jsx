@@ -30,10 +30,10 @@ export default function AnalyticsPage() {
   const [form, setForm] = useState({ message_id: '', outcome: 'helpful', citation_rating: 'unclear', reason: 'none', note: '' })
   function save(event) {
     event.preventDefault()
-    void reads.mutate('/analytics/feedback', { method: 'PUT', body: JSON.stringify({ ...form, message_id: Number(form.message_id) }) }, '反馈已保存')
+    void reads.mutate('/analytics/feedback', { method: 'PUT', body: JSON.stringify({ ...form, message_id: Number(form.message_id) }) }, 'saved', '反馈已保存')
   }
   function remove(id) {
-    void reads.mutate(`/analytics/feedback/${id}`, { method: 'DELETE' }, '反馈已删除')
+    void reads.mutate(`/analytics/feedback/${id}`, { method: 'DELETE' }, 'deleted', '反馈已删除')
   }
   const field = key => ({ value: form[key], onChange: e => setForm(v => ({ ...v, [key]: e.target.value })) })
   function exportReport() {

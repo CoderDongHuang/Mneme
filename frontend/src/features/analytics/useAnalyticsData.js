@@ -1,24 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
-
-const collections = {
-  topics: ['topic', 'observations', 'average_score', 'success_rate', 'early_score', 'recent_score'],
-  daily: ['day', 'event_type', 'observations', 'average_score'],
-  feedback_summary: ['outcome', 'citation_rating', 'reason', 'observations'],
-  feedback: ['id', 'message_id', 'outcome', 'citation_rating', 'reason', 'note'],
-  answers: ['id', 'excerpt'],
-}
-
-function validate(result, days) {
-  const scalar = value => value == null || typeof value === 'string' || typeof value === 'number' && Number.isFinite(value)
-  if (!result || typeof result !== 'object' || Array.isArray(result)
-    || result.window_days != null && result.window_days !== days
-    || Object.entries(collections).some(([key, fields]) => !Array.isArray(result[key])
-      || result[key].some(row => !row || typeof row !== 'object' || Array.isArray(row) || fields.some(field => !scalar(row[field]))))) {
-    throw new Error('学习分析响应异常，请重试。')
-  }
-  return result
-}
+import { validAnalyticsSummary, validFeedbackReceipt } from './analyticsValidation'
 
 export default function useAnalyticsData(days) {
   const [revision, setRevision] = useState(0)
@@ -35,7 +17,10 @@ export default function useAnalyticsData(days) {
     const controller = new AbortController()
     let current = true
     api(`/analytics?days=${days}`, { signal: controller.signal })
-      .then(result => validate(result, days))
+      .then(result => {
+        if (!validAnalyticsSummary(result, days)) throw new Error('学习分析响应异常，请重试。')
+        return result
+      })
       .then(data => { if (current) setRead({ days, revision, data, error: '' }) })
       .catch(error => {
         if (current) setRead(old => ({ days, revision, data: old.days === days ? old.data : null, error: error.message || '学习分析加载失败，请重试。' }))
@@ -49,12 +34,15 @@ export default function useAnalyticsData(days) {
   const data = read.days === days ? read.data : null
   const error = settled ? read.error : ''
   const fresh = settled && !!data && !error
-  async function mutate(path, options, notice) {
+  async function mutate(path, options, expectedStatus, notice) {
     if (writing.current || !fresh) return
     writing.current = true
     setWrite({ busy: true, error: '', notice: '' })
     try {
-      await api(path, options)
+      const receipt = await api(path, options)
+      if (!validFeedbackReceipt(receipt, expectedStatus)) {
+        throw new Error('反馈操作回执异常，请刷新核实后重试。')
+      }
       if (alive.current) {
         setWrite({ busy: false, error: '', notice })
         refresh()

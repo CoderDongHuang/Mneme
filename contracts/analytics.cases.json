@@ -1,0 +1,84 @@
+[
+  {
+    "id": "empty-summary-with-unavailable-trace",
+    "schema": "AnalyticsSummary",
+    "valid": true,
+    "data": {
+      "window_days": 30,
+      "topics": [],
+      "daily": [],
+      "feedback_summary": [],
+      "feedback": [],
+      "answers": [],
+      "trace_quality": { "status": "unavailable" }
+    }
+  },
+  {
+    "id": "summary-with-metrics-and-trace-counters",
+    "schema": "AnalyticsSummary",
+    "valid": true,
+    "data": {
+      "window_days": 7,
+      "topics": [{ "topic": "代数", "observations": 4, "average_score": 75, "success_rate": 0.75 }],
+      "daily": [{ "day": "2026-11-29", "event_type": "quiz", "observations": 2, "average_score": 81 }],
+      "feedback_summary": [],
+      "feedback": [{ "id": 3, "message_id": 44, "outcome": "helpful", "citation_rating": "correct", "reason": "none", "note": "清晰" }],
+      "answers": [{ "id": 44, "excerpt": "回答摘录" }],
+      "trace_quality": { "status": "available", "sampled_trace_rows": 12, "truncated": false }
+    }
+  },
+  {
+    "id": "summary-rejects-missing-required-collection",
+    "schema": "AnalyticsSummary",
+    "valid": false,
+    "data": { "topics": [], "daily": [], "feedback_summary": [], "feedback": [], "answers": null }
+  },
+  {
+    "id": "summary-rejects-object-table-cell",
+    "schema": "AnalyticsSummary",
+    "valid": false,
+    "data": {
+      "topics": [{ "topic": {} }],
+      "daily": [],
+      "feedback_summary": [],
+      "feedback": [],
+      "answers": []
+    }
+  },
+  {
+    "id": "feedback-request",
+    "schema": "FeedbackRequest",
+    "valid": true,
+    "data": { "message_id": 44, "outcome": "refusal", "citation_rating": "unclear", "reason": "no_evidence", "note": "" }
+  },
+  {
+    "id": "feedback-request-rejects-unknown-enum",
+    "schema": "FeedbackRequest",
+    "valid": false,
+    "data": { "message_id": 44, "outcome": "unknown", "citation_rating": "unclear", "reason": "none", "note": "" }
+  },
+  {
+    "id": "feedback-request-rejects-nonpositive-message",
+    "schema": "FeedbackRequest",
+    "valid": false,
+    "data": { "message_id": 0, "outcome": "helpful", "citation_rating": "correct", "reason": "none", "note": "" }
+  },
+  {
+    "id": "feedback-saved-receipt",
+    "schema": "FeedbackMutationReceipt",
+    "valid": true,
+    "data": { "status": "saved" }
+  },
+  {
+    "id": "feedback-deleted-receipt",
+    "schema": "FeedbackMutationReceipt",
+    "valid": true,
+    "data": { "status": "deleted" }
+  },
+  {
+    "id": "feedback-receipt-rejects-unknown-status",
+    "schema": "FeedbackMutationReceipt",
+    "valid": false,
+    "data": { "status": "complete" }
+  }
+]
