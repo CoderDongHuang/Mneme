@@ -1408,5 +1408,11 @@
   "对话记忆处理": "Process conversation memory",
   "历史消息加载失败，已保留当前回答和草稿。请重试读取或选择新对话。": "Message history could not be loaded. Your current answer and draft are preserved. Retry loading or choose a new conversation.",
   "回答已保存。后台记忆处理失败不会更改回答状态，可在修复服务后重试此任务。": "Your answer is saved. A background memory failure does not change its status. Retry this task after restoring the service.",
-  "记忆处理未成功，回答已保留。请检查模型配置与服务状态后重试；联系管理员时提供执行编号。": "Memory processing failed. Your answer is retained. Check your model configuration and service status, then retry; include the task ID when contacting support."
+  "记忆处理未成功，回答已保留。请检查模型配置与服务状态后重试；联系管理员时提供执行编号。": "Memory processing failed. Your answer is retained. Check your model configuration and service status, then retry; include the task ID when contacting support.",
+  "操作结果尚未确认，请核对记忆列表。": "The operation result is unconfirmed. Check the memory list.",
+  "核对记忆操作": "Verify memory operation",
+  "操作结果尚未确认，请核对记忆列表后再继续。": "The operation result is unconfirmed. Check the memory list before continuing.",
+  "核对记忆列表": "Check memory list",
+  "当前列表中没有此记忆。": "This memory is absent from the current list.",
+  "当前记录：{0}；主题：{1}；状态：{2}；标签：{3}；已确认：{4}": "Current record: {0}; topic: {1}; status: {2}; tags: {3}; confirmed: {4}"
 }
