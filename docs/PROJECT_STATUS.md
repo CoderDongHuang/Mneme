@@ -4,7 +4,7 @@
 
 ## P3-06 剩余 REST 业务契约本地验收
 
-记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 首轮 CI 的 React Frontend 作业在资料页异步确认断言处出现时序失败，已在测试中用 `act` 等待提交状态结算，连续三次全量前端测试及定向资料页测试均通过，ESLint 与 `git diff --check` 通过。此前 Full-stack P0 acceptance 的损坏资料读取夹具也已改为先完成正常资料读取再重载验证错误态。本机真实栈复测仍受 Docker named pipe 权限阻止，最终修复已推送并等待当前 HEAD 全部九项 CI；P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
+记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 首轮 CI 的 React Frontend 作业在资料页异步确认断言处出现时序失败，已在测试中用 `act` 等待提交状态结算，连续三次全量前端测试及定向资料页测试均通过，ESLint 与 `git diff --check` 通过。此前 Full-stack P0 acceptance 的损坏资料读取夹具也已改为先完成正常资料读取再重载验证错误态。新推送的 run `46424969706` 在 Offline demo、Python Agent OCR 安装及真实 OCR 质量门禁失败；核查发现工作流写入的 apt mirror 文件不是 runner 正在使用的 `/etc/apt/sources.list.d/ubuntu.sources`，已在本地将相关步骤改为替换实际 Ubuntu source URI。Windows 前端全量运行 1000 项中 998 项通过，2 项 ChatPage 引用测试在 5 秒默认时限超时，随后该文件单独运行 54 项全部通过。真实栈复测仍受 Docker named pipe 权限阻止，GitHub CLI 凭据当前无效，工作流修复尚未推送和经 Actions 验证。P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
 
 ## 最近进展：P3-03 记忆管理未知回执
 
