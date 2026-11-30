@@ -172,7 +172,9 @@ describe('api client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ score: 80, feedback: [] })))
     await expect(endpoints.submitQuiz(3, [], 'request-123')).resolves.toEqual({ score: 80, feedback: [] })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ score: 101, feedback: [] })))
-    await expect(endpoints.submitQuiz(3, [], 'request-123')).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+    await expect(endpoints.submitQuiz(3, [], 'request-123')).rejects.toMatchObject({
+      message: '测验提交回执无法确认，请重试确认提交', payload: { code: 'INVALID_API_RESPONSE' },
+    })
   })
 
   it('validates task lists, operation history, and action receipts', async () => {
