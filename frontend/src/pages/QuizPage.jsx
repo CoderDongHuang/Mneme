@@ -9,6 +9,7 @@ import { FeedbackBlock, Modal, PageHeader, StatusPill } from '../components/ui'
 
 import { MetricCards } from '../components/ReferenceUI'
 import QuizAttempts from '../features/quiz/QuizAttempts'
+import QuizCreateModal from '../features/quiz/QuizCreateModal'
 import useIndependentRead from '../hooks/useIndependentRead'
 import { validBases } from '../api/collectionValidation'
 import { quizArray, validDraft, validDraftReceipt, validQuizzes, validQuiz, validSubmission } from '../features/quiz/quizValidation'
@@ -171,7 +172,13 @@ function QuizView({ owner, currentOwner }) {
         currentDraft.current = null; selection.current++; setReady(true); setDraftError(''); setHint(false)
         setResult({ score: attempt.score, raw_score: attempt.raw_score, feedback: quizArray(attempt.feedback_json) }); setAnswers(quizArray(attempt.answers_json)); setIndex(0)
       })} /> : <><h3>{t('作答记录')}</h3><p>{t('选择测验后查看作答记录。')}</p></>}<h3>{t("评价说明")}</h3><p className="muted">{t("简答题按关键点覆盖评分，选择题按选项匹配。结果用于安排复习，不代表专业认证。")}</p>{result && selected && <button disabled={busy} onClick={() => choose(selected)}>{t("重新作答")}</button>}</aside></div>
-    <Modal open={open} title={t("创建知识测验")} busy={busy} onClose={() => setOpen(false)}><form className="form-stack" onSubmit={e => { e.preventDefault(); void generate() }}><FeedbackBlock error={error} />{generationPending && <section aria-label={t('核对测验列表')}><p>{t('创建结果尚未确认。请先核对最新列表，再决定是否重新创建；重新创建可能产生另一份测验。')}</p><button type="button" disabled={busy || quizRead.loading} onClick={async () => { setGenerationChecked(false); const items = await quizRead.refresh(); if (items !== undefined) setGenerationChecked(true) }}>{t('核对测验列表')}</button>{quizRead.error && <p role="alert">{t('测验列表加载失败，请重试。')}</p>}{generationChecked && <><ul>{(quizzes || []).map(quiz => <li key={quiz.id}>{quiz.title}</li>)}</ul><button type="button" onClick={() => { setGenerationPending(false); setGenerationChecked(false) }}>{t('已核实，继续操作')}</button></>}</section>}<section aria-label={t('测验资料库')} aria-busy={baseRead.loading}>{baseRead.loading && <p role="status">{t('正在读取资料库…')}</p>}<FeedbackBlock error={baseRead.error ? t('测验资料库加载失败，请重试。') : ''} onRetry={baseRead.error && !busy ? baseRead.refresh : undefined} />{bases !== null && !baseRead.loading && !baseRead.error && !bases.length && <p>{t('暂无可用于测验的资料库。')}</p>}<label>{t("资料库")}<select required value={form.kb_id ?? String(bases?.[0]?.id || '')} onChange={e => setForm({ ...form, kb_id: e.target.value })}><option value="">{t("选择资料库")}</option>{(bases || []).map(base => <option key={base.id} value={base.id}>{base.name}</option>)}</select></label></section><label>{t("测验主题")}<input required maxLength={200} value={form.topic} onChange={e => setForm({ ...form, topic: e.target.value })} /></label><p className="muted">{t("需要可用的模型与已完成索引的资料。生成失败时会保留输入。")}</p><button className="primary-button" disabled={busy || submissionPending || generationPending || baseRead.loading || !!baseRead.error || !bases?.length}>{busy ? t("生成中…") : t("生成题目")}</button></form></Modal>
+    <QuizCreateModal
+      open={open} setOpen={setOpen} busy={busy} error={error}
+      generationPending={generationPending} generationChecked={generationChecked}
+      setGenerationChecked={setGenerationChecked} setGenerationPending={setGenerationPending}
+      quizRead={quizRead} quizzes={quizzes} baseRead={baseRead} bases={bases}
+      form={form} setForm={setForm} submissionPending={submissionPending} generate={generate}
+    />
     <Modal open={report} title={t("报告题目问题")} busy={busy} onClose={() => setReport(false)}><form className="form-stack" onSubmit={e => { e.preventDefault(); run(async () => { await endpoints.reportQuestion(selected.id, { question: index, reason }); if (!alive.current) return; setReport(false); setNotice(t("问题已记录，感谢反馈")) }) }}><FeedbackBlock error={error} /><label>{t("问题说明")}<textarea required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label><button disabled={busy}>{t("提交反馈")}</button></form></Modal>
   </div>
 }
