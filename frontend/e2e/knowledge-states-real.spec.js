@@ -17,8 +17,10 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
   const username = `kbqa_${suffix.slice(0, 12)}`, password = `KnowledgeQA!${suffix}`
   let account, cleanup, failBases = true, failDocuments = true, failActivity = true, deleteCount = 0
   let holdDocuments = false, releaseDocuments, documentPollHeld = false
+  let holdActivity = false, releaseActivity, activityPollHeld = false
   let invalidIndexReport = true, invalidPreview = true
   const heldDocuments = new Promise(resolve => { releaseDocuments = resolve })
+  const heldActivity = new Promise(resolve => { releaseActivity = resolve })
   async function api(method, path, data) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const response = await page.request[method]('/api/v1' + path, { data, timeout: 45000 })
@@ -70,7 +72,11 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
       body.data.parse_report.pages = [{ page: 1, blocks: [{ content: {} }] }]
       await route.fulfill({ response, json: body })
     })
-    await page.route('**/api/v1/notifications', route => failActivity ? route.abort('failed') : route.continue())
+    await page.route('**/api/v1/notifications', async route => {
+      if (failActivity) return route.abort('failed')
+      if (holdActivity) { activityPollHeld = true; await heldActivity }
+      await route.continue()
+    })
     await page.route(`**/api/v1/knowledge/document/${documentId}`, async route => {
       if (route.request().method() === 'DELETE') { deleteCount++; failDocuments = true }
       await route.continue()
@@ -123,7 +129,13 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
     await search.fill('')
     await expect(documents).toHaveAttribute('aria-busy', 'false')
     failActivity = false
+    holdActivity = true
     await activity.getByRole('button', { name: '重试 / Retry' }).click()
+    await expect.poll(() => activityPollHeld).toBe(true)
+    await expect(activity).toHaveAttribute('aria-busy', 'true')
+    holdActivity = false
+    releaseActivity()
+    await expect(activity).toHaveAttribute('aria-busy', 'false')
     await expect(activity.getByRole('alert')).toHaveCount(0)
     page.on('dialog', dialog => dialog.accept())
     await page.locator('summary[aria-label="文档操作：knowledge-state-qa.txt"]').click()
@@ -159,6 +171,7 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
     throw error
   } finally {
     releaseDocuments()
+    releaseActivity()
     test.setTimeout(testInfo.timeout + 90000)
     if (!account && sql(`SELECT COUNT(*) FROM user WHERE username='${username}'`) === '1') account = await api('post', '/auth/login', { username, password })
     if (account) {

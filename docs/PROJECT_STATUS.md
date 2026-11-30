@@ -4,7 +4,7 @@
 
 ## P3-06 剩余 REST 业务契约本地验收
 
-记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 首轮 CI 的 React Frontend 作业在资料页异步确认断言处出现时序失败，已在测试中用 `act` 等待提交状态结算；资料页契约错误态修复后的定向前端测试 75 项通过，`git diff --check` 通过。CI 随后在 `frontend/e2e/profile-read-states-real.spec.js` 验收资料损坏读取提示时失败，根因为 profile endpoint 先行校验返回了通用错误文案，现已本地改为资料专属错误并补 endpoint 回归。`46424969706` 的 Offline demo、Python Agent OCR 安装及真实 OCR 质量门禁失败已通过修正 Ubuntu source URI 处理。最新运行 `46429667329` 中八项 CI 成功，`Full-stack P0 acceptance` 失败；GitHub 返回 403，当前 CLI 身份无法读取失败作业日志，故尚不能确认该作业失败原因。补充的个人资料错误文案及回归测试本地 50 项通过，ESLint、生产构建/体积门禁和差异检查通过，待推送并验收。GitHub CLI token 已确认无效，设备登录仍需在 Edge 完成账户重新验证。P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
+记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 首轮 CI 暴露资料页错误提示和浏览器异步确认问题，已修复；`4d98b16` 为 `/profile` 读取补充资料专属格式错误并增加 endpoint 回归，已推送。GitHub CLI 重新认证已成功，`gh auth status` 与 `gh api user` 均通过。运行 `46438737547` 的八项非全栈门禁全部成功。首次 Full-stack P0 acceptance 因 Maven Central 返回 429 失败，按约定仅重跑该失败作业；第二次启动成功并通过个人资料回归，随后知识库真实浏览器测试在通知重试仍显示旧错误的即时断言处失败。现改为等待受控的真实通知 GET 完成后再断言，修复待本地检查和推送。P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
 
 ## 最近进展：P3-03 记忆管理未知回执
 
