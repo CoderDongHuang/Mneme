@@ -254,7 +254,7 @@ export const endpoints = {
   requestPasswordReset: async (body) => requireContract(await api('/auth/password-reset/request', { method: 'POST', body: JSON.stringify(body) }), validPasswordResetReceipt),
   confirmPasswordReset: async (body) => requireContract(await api('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify(body) }), validVoidReceipt),
   /** @returns {Promise<import('./generated/profile').Profile>} */
-  profile: async (options) => requireContract(await api('/profile', options), validProfile),
+  profile: async (options) => requireContract(await api('/profile', options), validProfile, '个人资料响应格式不正确'),
   updateProfile: async (body, options) => requireContract(await api('/profile', { ...options, method: 'PATCH', body: JSON.stringify(body) }), validProfile),
   requestEmailVerification: async (email, options) => requireContract(await api('/profile/email-verification/request', { ...options, method: 'POST', body: JSON.stringify({ email }) }), validEmailReceipt),
   confirmEmailVerification: async (token, options) => requireContract(await api('/profile/email-verification/confirm', { ...options, method: 'POST', body: JSON.stringify({ token }) }), validProfile),
