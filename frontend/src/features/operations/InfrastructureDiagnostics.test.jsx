@@ -2,9 +2,22 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test, vi, beforeEach } from 'vitest'
 import InfrastructureDiagnostics from './InfrastructureDiagnostics'
 import { api } from '../../api/client'
-vi.mock('../../api/client', () => ({ api: vi.fn() }))
+vi.mock('../../api/client', () => {
+  const api = vi.fn()
+  return { api, endpoints: { checkInfrastructure: async (component, token, options = {}) => {
+    const value = await api(`/admin/operations/check/${component}`, { ...options, method: 'POST', headers: { 'X-Admin-Token': token } })
+    const stages = ['passed', 'failed', 'not_checked', 'not_run', 'not_required', 'not_applicable']
+    const codes = ['OK', 'NOT_CONFIGURED', 'NOT_RUN', 'CONNECTION_FAILED', 'OPERATION_FAILED', 'CLEANUP_FAILED',
+      'KEY_CHECK_FAILED', 'BUSY', 'VERIFIED_EMAIL_REQUIRED', 'RATE_LIMITED', 'SMTP_ACCEPTED', 'INVALID_DIAGNOSTIC_RESPONSE']
+    if (!value || !['present', 'missing'].includes(value.configuration)
+      || !['connection', 'operation', 'cleanup'].every(key => stages.includes(value[key]))
+      || !codes.includes(value.code) || typeof value.checked_at !== 'string'
+      || !Number.isInteger(value.latency_ms) || value.latency_ms < 0) throw new Error('invalid response')
+    return value
+  } } }
+})
 beforeEach(() => vi.clearAllMocks())
-const passed = { configuration: 'present', connection: 'passed', operation: 'passed', cleanup: 'passed', code: 'OK', checked_at: '2026-11-03T00:00:00Z' }
+const passed = { configuration: 'present', connection: 'passed', operation: 'passed', cleanup: 'passed', code: 'OK', checked_at: '2026-11-03T00:00:00Z', latency_ms: 1 }
 
 test('diagnostics are explicit and duplicate actions share one in-flight request', async () => {
   let finish

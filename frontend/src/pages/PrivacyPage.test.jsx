@@ -5,7 +5,12 @@ import { MemoryRouter } from 'react-router-dom'
 import PrivacyPage from './PrivacyPage'
 import { api, endpoints } from '../api/client'
 
-vi.mock('../api/client', () => ({ api: vi.fn(), endpoints: { operations: vi.fn() },
+vi.mock('../api/client', () => ({ api: vi.fn(), endpoints: {
+  operations: vi.fn(),
+  privacyPolicy: () => api('/privacy'),
+  savePrivacyPolicy: body => api('/privacy', { method: 'PUT', body: JSON.stringify(body) }),
+  deleteTraces: confirmation => api(`/privacy/traces?confirmation=${encodeURIComponent(confirmation)}`, { method: 'DELETE' }),
+},
   downloadWorkspaceArchive: vi.fn(), downloadWorkspaceExport: vi.fn() }))
 vi.mock('../state/AuthContext', () => ({ useAuth: () => ({ logout: vi.fn() }) }))
 const policy = { providers: ['真实供应商'], sending_scope: ['必要上下文'], cloud_allowed: true, trace_days: 7, trace_max_days: 30 }

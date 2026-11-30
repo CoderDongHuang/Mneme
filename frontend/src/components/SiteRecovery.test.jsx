@@ -2,7 +2,20 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, test, vi } from 'vitest'
 import SiteRecovery from './SiteRecovery'
 import { api } from '../api/client'
-vi.mock('../api/client', () => ({ api: vi.fn() }))
+vi.mock('../api/client', async () => {
+  const api = vi.fn()
+  const contracts = await import('../api/restAuxContract')
+  const checked = async (promise, valid) => {
+    const value = await promise
+    if (!valid(value)) throw new Error('整站恢复响应格式不正确，请重试。')
+    return value
+  }
+  return { api, endpoints: {
+    siteRecoveryHistory: (token, options) => checked(api('/admin/recovery/site', { ...options, headers: { 'X-Admin-Token': token } }), contracts.validSiteRecoveryHistory),
+    previewSiteRecovery: (body, token, options) => checked(api('/admin/recovery/site/preview', { ...options, method: 'POST', headers: { 'X-Admin-Token': token }, body: JSON.stringify(body) }), value => contracts.validSiteRecoveryPreview(value) && value.name === body.archive),
+    submitSiteRecovery: (body, token, options) => checked(api('/admin/recovery/site/jobs', { ...options, method: 'POST', headers: { 'X-Admin-Token': token }, body: JSON.stringify(body) }), value => contracts.validSiteRecoveryJob(value) && value.action === body.action),
+  } }
+})
 beforeEach(() => vi.clearAllMocks())
 const listing = { jobs: [], archives: [{ name: 'a.tar.gz', bytes: 100 }] }
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes }); return { promise, resolve } }

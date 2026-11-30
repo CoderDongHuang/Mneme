@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../../api/client'
+import { endpoints } from '../../api/client'
 import { t } from '../../i18n'
 import { useSerialPoll } from '../../hooks/useSerialPoll'
 
@@ -37,7 +37,6 @@ export function useSiteRecoveryData(token) {
     scope.current = controller
     return () => { controller.abort(); previewOwner.current?.abort(); submitOwner.current?.abort() }
   }, [])
-  const request = (path = '', options = {}) => api(`/admin/recovery/site${path}`, { ...options, headers: { 'X-Admin-Token': token } })
   function updateHistory(value) { read.current = value; setHistory(value) }
   function clearPreview() {
     previewOwner.current?.abort(); previewOwner.current = null; checked.current = null; setPreview(emptyPreview())
@@ -46,7 +45,7 @@ export function useSiteRecoveryData(token) {
   const refresh = useSerialPoll(async ({ signal, current }) => {
     updateHistory({ ...read.current, loading: true, error: '' })
     try {
-      const data = await request('', { signal })
+      const data = await endpoints.siteRecoveryHistory(token, { signal })
       if (!validHistory(data)) throw new Error(t('整站恢复响应格式不正确，请重试。'))
       if (!current()) return
       const previous = read.current.data?.archives.find(item => item.name === selection.current)
@@ -80,7 +79,7 @@ export function useSiteRecoveryData(token) {
     const current = () => !owner.signal.aborted && !controller.signal.aborted && previewOwner.current === controller && archive === selection.current
     setPreview({ data: null, loading: true, error: '' })
     try {
-      const data = await request('/preview', { method: 'POST', signal: controller.signal, body: JSON.stringify({ archive }) })
+      const data = await endpoints.previewSiteRecovery({ archive }, token, { signal: controller.signal })
       if (!validPreview(data, archive)) throw new Error(t('整站恢复响应格式不正确，请重试。'))
       if (current()) { checked.current = data; setPreview({ data, loading: false, error: '' }) }
     } catch (error) {
@@ -100,8 +99,8 @@ export function useSiteRecoveryData(token) {
     setSubmission({ busy: true, error: '', notice: '', pendingId: '', uncertain: false })
     try {
       const archive = selection.current
-      const job = await request('/jobs', { method: 'POST', signal: controller.signal, body: JSON.stringify({ action,
-        confirmation: action === 'restore' ? 'RESTORE SITE' : 'BACKUP SITE', archive, sha256: checked.current?.sha256 || '' }) })
+      const job = await endpoints.submitSiteRecovery({ action,
+        confirmation: action === 'restore' ? 'RESTORE SITE' : 'BACKUP SITE', archive, sha256: checked.current?.sha256 || '' }, token, { signal: controller.signal })
       if (!validJob(job) || job.action !== action || (action === 'restore' && job.archive !== archive)) throw new Error(t('整站恢复响应格式不正确，请重试。'))
       if (!current()) return
       receipt.current = job.id

@@ -1,8 +1,22 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import RecoveryPage from '../components/RecoveryDrill'
-import { api } from '../api/client'
-vi.mock('../api/client', () => ({ api: vi.fn() }))
+import { api, endpoints } from '../api/client'
+vi.mock('../api/client', async () => {
+  const api = vi.fn()
+  const contracts = await import('../api/restAuxContract')
+  const checked = async (promise, valid) => {
+    const value = await promise
+    if (!valid(value)) throw new Error('恢复演练响应格式不正确，请重试。')
+    return value
+  }
+  return { api, endpoints: {
+    siteRecoveryHistory: vi.fn(async () => ({ jobs: [], archives: [] })),
+    recoveryDrillHistory: (token, options = {}) => checked(api('/admin/recovery', { ...options, headers: { 'X-Admin-Token': token } }), contracts.validRecoveryDrillHistory),
+    recoveryDrillEvidence: (id, token, options = {}) => checked(api(`/admin/recovery/${id}`, { ...options, headers: { 'X-Admin-Token': token } }), value => contracts.validRecoveryDrillEvidence(value) && value.run.id === Number(id)),
+    submitRecoveryDrill: (confirmation, token, options = {}) => checked(api('/admin/recovery', { ...options, method: 'POST', headers: { 'X-Admin-Token': token }, body: JSON.stringify({ confirmation }) }), contracts.validAcceptedReceipt),
+  } }
+})
 beforeEach(() => vi.clearAllMocks())
 const history = () => within(screen.getByRole('region', { name: '演练历史' }))
 const report = () => within(screen.getByRole('region', { name: '演练报告' }))
@@ -45,7 +59,7 @@ test('initial failure is not empty history and an independent retry recovers', a
   expect(screen.queryByText('暂无演练历史')).not.toBeInTheDocument()
   fireEvent.click(history().getByRole('button', { name: '重试 / Retry' }))
   await history().findByText('暂无演练历史')
-  expect(api.mock.calls.filter(([path]) => path.includes('/site'))).toHaveLength(1)
+  expect(endpoints.siteRecoveryHistory).toHaveBeenCalledOnce()
 })
 
 test('refresh failure declares cached history stale and serial refresh coalesces', async () => {

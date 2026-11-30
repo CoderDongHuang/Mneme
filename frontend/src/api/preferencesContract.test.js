@@ -37,3 +37,15 @@ test.each([
   if (name === 'savePreferences') expect(JSON.parse(options.body)).toEqual(args[0])
   expect(fetch).toHaveBeenCalledOnce()
 })
+
+test.each([
+  ['preferences', 'preferences-null'],
+  ['savePreferences', 'preferences-bad-theme'],
+])('rejects a malformed successful %s response', async (name, caseId) => {
+  const data = cases.find(value => value.id === caseId).data
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data }),
+  }))
+
+  await expect(endpoints[name]({})).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+})

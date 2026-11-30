@@ -1,0 +1,16 @@
+[
+  { "id": "read-result", "schema": "MemoryReadResult", "valid": true, "data": { "user_id": "7", "preferences": [], "weak_points": [], "progress": {} } },
+  { "id": "read-result-allows-null-progress", "schema": "MemoryReadResult", "valid": true, "data": { "user_id": "7", "preferences": [], "weak_points": [], "progress": null } },
+  { "id": "read-result-requires-user", "schema": "MemoryReadResult", "valid": false, "data": { "preferences": [], "weak_points": [], "progress": {} } },
+  { "id": "operation", "schema": "MemoryOperationResult", "valid": true, "data": { "status": "success", "action": null, "message": null } },
+  { "id": "operation-rejects-empty-status", "schema": "MemoryOperationResult", "valid": false, "data": { "status": "" } },
+  { "id": "pending", "schema": "PendingMemory", "valid": true, "data": { "id": 2, "memoryId": "p1", "content": "Review chapter 1", "confidence": 0.8, "status": "pending" } },
+  { "id": "pending-rejects-empty-id", "schema": "PendingMemory", "valid": false, "data": { "memoryId": "", "content": "Review" } },
+  { "id": "managed", "schema": "ManagedMemory", "valid": true, "data": { "id": "m1", "content": "Use citations", "confidence": 0.9, "tags": "[\"reading\"]" } },
+  { "id": "managed-rejects-empty-content", "schema": "ManagedMemory", "valid": false, "data": { "id": "m1", "content": "" } },
+  { "id": "managed-list", "schema": "ManagedMemoryList", "valid": true, "data": { "memories": [] } },
+  { "id": "versions", "schema": "MemoryVersions", "valid": true, "data": { "memory_id": "m1", "versions": [{ "version": 1, "content": "old" }] } },
+  { "id": "version-rejects-zero", "schema": "MemoryVersion", "valid": false, "data": { "version": 0, "content": "old" } },
+  { "id": "mutation", "schema": "ManagedMemoryMutation", "valid": true, "data": { "status": "updated", "memory": { "id": "m1", "content": "new" } } }
+  ,{ "id": "restore-receipt", "schema": "MemoryRestoreReceipt", "valid": true, "data": { "restored": true } }
+]

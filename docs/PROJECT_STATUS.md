@@ -2,6 +2,10 @@
 
 更新：2026-11-30。定位为个人与小团队自部署 Beta。
 
+## P3-06 剩余 REST 业务契约本地验收
+
+记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。尚未创建 PR、推送或运行九项 CI，P3-06 主项仍开放。当前 GitHub CLI 凭证检查返回账号 token 无效，因此远端发布待恢复认证。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
+
 ## 最近进展：P3-03 记忆管理未知回执
 
 记忆管理未知回执 PR #158 已合并（`52f69cd`），最终 HEAD `41ff1be` 九项 CI 全部成功，全栈验收 24 分 10 秒，无失败或重跑。核对后选择服务端记录或保留草稿的补修已完成本地验收，记忆页及读取钩子 46 项、ESLint、构建和体积门禁通过，待独立 PR 最终 HEAD 九项 CI。完整主项仍完成 21、未完成 6，另发布收口 1，共剩余 7。

@@ -2,7 +2,7 @@ import { t, useI18n } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { Download, Save, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { api, endpoints, downloadWorkspaceArchive, downloadWorkspaceExport } from '../api/client'
+import { endpoints, downloadWorkspaceArchive, downloadWorkspaceExport } from '../api/client'
 import { DangerZone, FeedbackBlock, PageHeader } from '../components/ui'
 import LoadingState from '../components/LoadingState'
 import PrivacyOperations from '../features/privacy/PrivacyOperations'
@@ -27,7 +27,7 @@ export default function PrivacyPage() {
   useEffect(() => {
     let active = true
     setPolicyRead({ loading: true, error: '' })
-    api('/privacy').then(value => {
+    endpoints.privacyPolicy().then(value => {
       if (active) { setPolicy(value); setPolicyRead({ loading: false, error: '' }) }
     }).catch(error => { if (active) setPolicyRead({ loading: false, error: error.message }) })
     return () => { active = false }
@@ -54,7 +54,7 @@ export default function PrivacyPage() {
     {policy &&
       <section><h2>{t("外部模型处理")}</h2><ul>{policy.providers.map(p => <li key={p}>{p}</li>)}</ul><h3>{t("发送范围")}</h3><ul>{policy.sending_scope.map(s => <li key={s}>{s}</li>)}</ul>
         <form onSubmit={e => { e.preventDefault(); act(t("策略保存"), async () => {
-          const saved = await api('/privacy', { method: 'PUT', body: JSON.stringify({ cloud_allowed: policy.cloud_allowed, trace_days: Number(policy.trace_days) }) })
+          const saved = await endpoints.savePrivacyPolicy({ cloud_allowed: policy.cloud_allowed, trace_days: Number(policy.trace_days) })
           if (alive.current) setPolicy(saved)
         }) }}>
           <label><input type="checkbox" disabled={!!busy} checked={policy.cloud_allowed} onChange={e => setPolicy({ ...policy, cloud_allowed: e.target.checked })} />{t("允许外部模型处理")}</label>
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
         </form>
       </section>}
       <section><h2>{t("导出与删除")}</h2><div className="center-row"><button disabled={!!busy} onClick={() => act(t("JSON 导出"), downloadWorkspaceExport)}><Download size={16} />{t("导出数据")}</button><button disabled={!!busy} onClick={() => act(t("归档导出"), downloadWorkspaceArchive)}><Download size={16} />{t("导出含原文件归档")}</button></div>
-        <form onSubmit={e => { e.preventDefault(); act(t("Trace 删除"), async () => { await api(`/privacy/traces?confirmation=${encodeURIComponent(confirmation)}`, { method: 'DELETE' }); if (alive.current) setConfirmation('') }) }}>
+        <form onSubmit={e => { e.preventDefault(); act(t("Trace 删除"), async () => { await endpoints.deleteTraces(confirmation); if (alive.current) setConfirmation('') }) }}>
           <label>{t("删除确认")}<input disabled={!!busy} placeholder="DELETE TRACES" value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label><button disabled={!!busy || confirmation !== 'DELETE TRACES'}><Trash2 size={16} />{t("删除我的 Trace")}</button>
         </form>
       </section>

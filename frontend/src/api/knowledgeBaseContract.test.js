@@ -36,3 +36,16 @@ test.each([
   if (method === 'POST') expect(JSON.parse(options.body)).toEqual(args[0])
   expect(fetch).toHaveBeenCalledOnce()
 })
+
+test.each([
+  ['knowledgeBases', 'bases-null-entry'],
+  ['createKnowledgeBase', 'base-string-id'],
+  ['deleteKnowledgeBase', 'deletion-missing'],
+])('rejects a malformed successful %s response', async (name, caseId) => {
+  const data = cases.find(value => value.id === caseId).data
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data }),
+  }))
+
+  await expect(endpoints[name]({})).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+})

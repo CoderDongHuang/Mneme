@@ -42,3 +42,16 @@ test('preserves legacy metadata and validates normalized Java request values', (
   expect(validModelSettingsUpdate({ apiKey: 'invalid\u0001key', clearKey: true })).toBe(true)
   expect(validPersonalProbe({ status: 'ok', provider: 'deepseek', model: 'deepseek-chat', latency_ms: Number.MAX_SAFE_INTEGER + 1 })).toBe(false)
 })
+
+test.each([
+  ['modelSettings', 'model-settings-null'],
+  ['saveModelSettings', 'model-settings-unknown-provider'],
+  ['testModelSettings', 'model-test-bad-status'],
+])('rejects a malformed successful %s response', async (name, caseId) => {
+  const data = cases.find(value => value.id === caseId).data
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data }),
+  }))
+
+  await expect(endpoints[name]({})).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+})
