@@ -215,6 +215,8 @@ public class NotificationService {
 
     private Map<String, Object> withEventFields(Map<String, Object> event, long id, String eventType, String severity) {
         LinkedHashMap<String, Object> copy = new LinkedHashMap<>(event);
+        Object aggregateId = copy.get("aggregate_id");
+        if (aggregateId instanceof Number) copy.put("aggregate_id", aggregateId.toString());
         copy.put("id", id);
         copy.put("event_type", eventType);
         copy.put("severity", severity);
@@ -235,7 +237,7 @@ public class NotificationService {
         return Map.ofEntries(
             Map.entry("task_id", task.getTaskId() == null ? "" : task.getTaskId()),
             Map.entry("task_type", task.getTaskType() == null ? "" : task.getTaskType()),
-            Map.entry("aggregate_id", task.getAggregateId() == null ? "" : task.getAggregateId()),
+            Map.entry("aggregate_id", task.getAggregateId() == null ? "" : String.valueOf(task.getAggregateId())),
             Map.entry("status", task.getStatus() == null ? "" : task.getStatus()),
             Map.entry("attempt_count", task.getAttemptCount() == null ? 0 : task.getAttemptCount()),
             Map.entry("max_attempts", task.getMaxAttempts() == null ? 0 : task.getMaxAttempts()),

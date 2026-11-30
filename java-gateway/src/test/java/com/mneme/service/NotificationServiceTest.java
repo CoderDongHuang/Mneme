@@ -29,7 +29,7 @@ class NotificationServiceTest {
             "event_type", "task",
             "aggregate_id", "3",
             "severity", "warning",
-            "payload_json", "{\"task_id\":\"task_1\",\"status\":\"retry\"}",
+            "payload_json", "{\"task_id\":\"task_1\",\"status\":\"retry\",\"aggregate_id\":3}",
             "created_at", "2026-09-16 10:00:00"
         )));
         NotificationService service = new NotificationService(jdbc, new ObjectMapper());
@@ -39,6 +39,7 @@ class NotificationServiceTest {
         assertThat(events).hasSize(1);
         assertThat(events.get(0)).containsEntry("task_id", "task_1")
             .containsEntry("status", "retry")
+            .containsEntry("aggregate_id", "3")
             .containsEntry("event_type", "task")
             .containsEntry("severity", "warning");
     }
@@ -71,6 +72,18 @@ class NotificationServiceTest {
         service.publish(task);
 
         verify(jdbc).update(any(org.springframework.jdbc.core.PreparedStatementCreator.class), any(org.springframework.jdbc.support.KeyHolder.class));
+    }
+
+    @Test
+    void serializesTaskAggregateIdAsAString() {
+        NotificationService service = new NotificationService(mock(JdbcTemplate.class), new ObjectMapper());
+        ProcessingTask task = new ProcessingTask();
+        task.setAggregateId(3L);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = ReflectionTestUtils.invokeMethod(service, "payload", task);
+
+        assertThat(payload).containsEntry("aggregate_id", "3");
     }
 
     @Test
