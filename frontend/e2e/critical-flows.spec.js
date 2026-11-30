@@ -48,7 +48,7 @@ test('文档列表数据异常时仍能提问并看到错误提示', async ({ pa
   await page.route('**/api/v1/knowledge/base/1/documents', route => route.fulfill(ok({ documents: [] })))
   await page.goto('/chat')
   await page.locator('summary').filter({ hasText: '检索范围' }).click()
-  await expect(page.getByRole('alert')).toHaveText('文档列表响应异常，请刷新重试')
+  await expect(page.getByRole('alert')).toHaveText('服务返回的数据格式异常，请刷新核实后再操作')
   await expect(page.getByRole('textbox', { name: '向忆知提问...' })).toBeVisible()
   await expect(page.getByRole('button', { name: '全部资料库', exact: true })).toBeVisible()
 })
@@ -64,7 +64,7 @@ test('学习画像填满首屏且无横向溢出', async ({ page }) => {
 
 test('文档版本历史可查看且当前版本不可重复恢复', async ({ page }) => {
   await page.route('**/api/v1/knowledge/base/1/documents', route => route.fulfill(ok([
-    { id: 9, fileName: 'guide.pdf', status: 'ready', chunkCount: 12, updatedAt: '2026-09-16T10:00:00' },
+    { id: 9, kbId: 1, fileName: 'guide.pdf', status: 'ready', chunkCount: 12, updatedAt: '2026-09-16T10:00:00' },
   ])))
   await page.route('**/api/v1/notifications', route => route.fulfill(ok([])))
   await page.route('**/api/v1/knowledge/document/9/versions', route => route.fulfill(ok([
@@ -90,7 +90,7 @@ test('文档版本损坏回执留在弹窗内并仅以 GET 重试', async ({ pag
   const requests = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/v1/knowledge/base/1/documents', route => route.fulfill(ok([
-    { id: 9, fileName: 'guide.pdf', status: 'ready' },
+    { id: 9, kbId: 1, fileName: 'guide.pdf', status: 'ready' },
   ])))
   await page.route('**/api/v1/knowledge/document/9/versions', route => {
     requests.push(route.request().method())

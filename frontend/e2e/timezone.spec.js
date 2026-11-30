@@ -24,9 +24,14 @@ test('保存与刷新后的语言时区覆盖会话、文档版本、解析、�
       '/workspace/plans': [{ id: 1, title: 'Calendar date stays October 30', goal: 'A date is not an instant', target_date: '2026-10-30' }],
       '/workspace/reviews': [],
       '/knowledge/base/list': [{ id: 1, name: 'Timezone library' }],
-      '/knowledge/base/1/documents': [{ id: 1, fileName: 'timezone.txt', status: 'ready', updatedAt: instant, parseReport: JSON.stringify({ indexed_at: instant, parser_version: 'tz-v1' }) }],
+      '/knowledge/base/1/documents': [{ id: 1, kbId: 1, fileName: 'timezone.txt', status: 'ready', updatedAt: instant, parseReport: JSON.stringify({ indexed_at: instant, parser_version: 'tz-v1' }) }],
       '/knowledge/document/1/versions': [{ version_number: 1, active: true, sha256: 'abc123', created_at: instant }],
-      '/admin/operations': { checked_at: instant, health: {}, monitoring: { alerts: [] }, task_alerts: [], queue: [], sagas: [], deletion_tasks: [] },
+      '/admin/operations': {
+        checked_at: instant,
+        health: { mysql: 'up', redis: 'up', agent: { status: 'up' } },
+        mail: {}, model_keys: {}, storage: {}, capacity: {}, rate_limits: {}, monitoring: { alerts: [] },
+        task_data_status: 'available', task_alerts: [], queue: [], sagas: [], deletion_tasks: [],
+      },
     }
     await route.fulfill(ok(fixtures[path] ?? []))
   })

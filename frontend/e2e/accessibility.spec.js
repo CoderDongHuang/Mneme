@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
       '/api/v1/profile': { userId: 1, username: 'tester', nickname: '测试用户', email: null, emailVerified: false, role: 'admin' },
       '/api/v1/workspace/tasks': [], '/api/v1/workspace/operations': [], '/api/v1/sessions': [],
       '/api/v1/knowledge/base/list': [{ id: 1, name: '资料库' }],
-      '/api/v1/privacy': { providers: ['DeepSeek'], sending_scope: ['检索片段'], cloud_allowed: true, trace_days: 30, trace_max_days: 30 },
+      '/api/v1/privacy': { providers: ['DeepSeek'], sending_scope: ['检索片段'], cloud_allowed: true, trace_days: 30, trace_max_days: 30, offline_embeddings: true },
       '/api/v1/analytics': analytics,
       '/api/v1/settings/preferences': { language: 'zh-CN', timezone: 'Asia/Shanghai', theme: 'light', notifications: true },
       '/api/v1/settings/models': { provider: 'deepseek', model: 'deepseek-chat', enabled: false, hasKey: false, keyMask: '', baseUrl: 'https://api.deepseek.com/v1' },
@@ -30,6 +30,7 @@ test.beforeEach(async ({ page }) => {
       '/api/v1/admin/recovery': { runs: [{ id: 1, run_number: 1, created_at: '2026-10-03', conclusion: 'success' }] },
       '/api/v1/admin/operations': {
         checked_at: '2026-10-03T10:00:00Z', health: { mysql: 'up', redis: 'up', agent: { status: 'up' } },
+        mail: {}, model_keys: {},
         monitoring: { status: 'not_configured', alerts: [] }, capacity: { status: 'available', disk_usable_bytes: 2 ** 30, disk_total_bytes: 4 * 2 ** 30 },
         storage: { object_storage_ready: true }, rate_limits: { limits: { chat: 20 } }, task_data_status: 'available',
         task_alerts: [], queue: [], sagas: [], deletion_tasks: [],
