@@ -76,6 +76,18 @@ function MemoryView() {
     const records = await itemRead.refresh()
     if (records !== undefined) setCheckedMemory(records.find(item => item.id === uncertain) || null)
   }
+  function finishVerification(keepDraft = false) {
+    if (checkedMemory) {
+      setSelected(keepDraft ? { ...checkedMemory, content: selected.content, topic: selected.topic } : checkedMemory)
+      if (!keepDraft) setTagText(tags(checkedMemory.tags).join(', '))
+      setVersionRevision(value => value + 1)
+    } else {
+      setSelected(null)
+    }
+    setUncertain(null)
+    setCheckedMemory(undefined)
+    setError('')
+  }
   async function update(body) {
     if (itemsUnavailable) return
     const result = await mutation(() => endpoints.updateManagedMemory(selected.id, body),
@@ -106,7 +118,7 @@ function MemoryView() {
       <p role="status">{t('操作结果尚未确认，请核对记忆列表后再继续。')}</p>
       <button disabled={busy || itemRead.loading} onClick={() => void checkUncertain()}>{t('核对记忆列表')}</button>
       {checkedMemory !== undefined && <><p>{checkedMemory ? t('当前记录：{0}；主题：{1}；状态：{2}；标签：{3}；已确认：{4}', [checkedMemory.content, checkedMemory.topic || '—', checkedMemory.status || 'active', tags(checkedMemory.tags).join(', ') || '—', checkedMemory.confirmed ? t('是') : t('否')]) : t('当前列表中没有此记忆。')}</p>
-        <button onClick={() => { if (!checkedMemory) setSelected(null); setUncertain(null); setCheckedMemory(undefined); setError('') }}>{t('已核实，继续操作')}</button></>}
+        {checkedMemory ? <><button onClick={() => finishVerification()}>{t('采用服务端记录')}</button><button onClick={() => finishVerification(true)}>{t('保留草稿')}</button></> : <button onClick={() => finishVerification()}>{t('已核实，继续操作')}</button>}</>}
     </section>}<FeedbackBlock error={uncertain ? "" : error} /><FeedbackBlock message={notice} /><FeedbackBlock error={itemRead.error ? t('记忆列表加载失败，请重试。') : ''} onRetry={itemRead.error && !itemRead.loading && !busy && !uncertain ? itemRead.refresh : undefined} /><p>{t("保存原因：")}{selected.confirmed ? t("用户已确认") : t("根据学习记录提取，尚未标记为用户确认")}。</p><p>{t("置信度：")}{selected.confidence == null ? t("未提供估计值") : t("{0}（系统估计）", [fmt.percent(selected.confidence, 0)])}</p>{selected.source_session_id ? <Link className="text-link" to={`/chat?session=${selected.source_session_id}`}>{t("返回来源对话 →")}</Link> : <p className="muted">{t("此记录未提供来源链接。")}</p>}
       <form className="form-stack" onSubmit={e => { e.preventDefault(); act(() => update({ content: selected.content, topic: selected.topic, tags: tagText.split(/[,，]/).map(s => s.trim()).filter(Boolean) })) }}><label>{t("主题")}<input maxLength={200} value={selected.topic || ''} onChange={e => setSelected({ ...selected, topic: e.target.value })} /></label><label>{t("内容")}<textarea aria-label={t("内容")} required rows={6} maxLength={10000} value={selected.content} onChange={e => setSelected({ ...selected, content: e.target.value })} /></label><label>{t("标签（以逗号分隔）")}<input maxLength={1000} value={tagText} onChange={e => setTagText(e.target.value)} /></label><button className="primary-button" disabled={busy || itemsUnavailable}>{t("保存修改")}</button></form>
       <div className="action-row">{!selected.confirmed && <button disabled={busy || itemsUnavailable} onClick={() => act(() => update({ confirmed: true }))}>{t("确认记忆")}</button>}<label>{t("学习状态")}<select disabled={busy || itemsUnavailable} value={selected.status || 'active'} onChange={e => act(() => update({ status: e.target.value }))}>{Object.entries(states).map(([value, text]) => <option key={value} value={value}>{t(text)}</option>)}</select></label><Link className="text-link" to="/review">{t("安排复习 →")}</Link></div><p className="muted">{t("归档或忽略后不再参与记忆检索；原记录保留，可随时恢复为学习中。")}</p>
