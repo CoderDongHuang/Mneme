@@ -237,8 +237,8 @@ export const endpoints = {
   stopChat: async (body) => requireContract(await api('/chat/stop', { method: 'POST', body: JSON.stringify(body) }), validChatStopReceipt),
   preferences: async () => requireContract(await api('/settings/preferences'), validPreferences),
   savePreferences: async (body) => requireContract(await api('/settings/preferences', { method: 'PUT', body: JSON.stringify(body) }), validPreferences),
-  modelSettings: async (options) => requireContract(await api('/settings/models', options), validModelSettings),
-  saveModelSettings: async (body, options) => requireContract(await api('/settings/models', { ...options, method: 'PUT', body: JSON.stringify(body) }), validModelSettings),
+  modelSettings: async (options) => requireContract(await api('/settings/models', options), validModelSettings, t('模型配置响应格式不正确')),
+  saveModelSettings: async (body, options) => requireContract(await api('/settings/models', { ...options, method: 'PUT', body: JSON.stringify(body) }), validModelSettings, t('模型配置响应格式不正确')),
   testModelSettings: async (body, options) => requireContract(await api('/settings/models/test', { ...options, method: 'POST', body: JSON.stringify(body) }), validPersonalProbe),
   /** @returns {Promise<import('./generated/profile').AuthSessionList>} */
   authSessions: async () => requireContract(await api('/profile/sessions'), validAuthSessions),

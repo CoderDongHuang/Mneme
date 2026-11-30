@@ -44,14 +44,18 @@ test('preserves legacy metadata and validates normalized Java request values', (
 })
 
 test.each([
-  ['modelSettings', 'model-settings-null'],
-  ['saveModelSettings', 'model-settings-unknown-provider'],
-  ['testModelSettings', 'model-test-bad-status'],
-])('rejects a malformed successful %s response', async (name, caseId) => {
+  ['modelSettings', 'model-settings-null', '模型配置响应格式不正确'],
+  ['saveModelSettings', 'model-settings-unknown-provider', '模型配置响应格式不正确'],
+  ['testModelSettings', 'model-test-bad-status', '服务返回的数据格式异常，请刷新核实后再操作'],
+])('rejects a malformed successful %s response with its endpoint error', async (name, caseId, message) => {
   const data = cases.find(value => value.id === caseId).data
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true, status: 200, json: async () => ({ code: 200, data }),
   }))
 
-  await expect(endpoints[name]({})).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+  await expect(endpoints[name]({})).rejects.toMatchObject({
+    status: 200,
+    message,
+    payload: { code: 'INVALID_API_RESPONSE' },
+  })
 })
