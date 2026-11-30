@@ -15,7 +15,7 @@ for (const receipt of ['invalid', 'lost']) test(`真实资料业务校验及 ${r
   expect(mysql).toMatch(/^[a-f0-9]+$/)
   const sql = query => execFileSync('docker', ['exec', '-i', mysql, 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -B mneme'], { input: 'SET NAMES utf8mb4;\n' + query, encoding: 'utf8', timeout: 30000 }).trim()
   const suffix = randomUUID().replaceAll('-', ''), username = `profileread_${suffix.slice(0, 10)}`, password = `Profile!${suffix}`
-  let account, cleanup, badRead = true, failCheck = false, writes = 0, uploads = 0, avatarPath
+  let account, cleanup, badRead = false, failCheck = false, writes = 0, uploads = 0, avatarPath
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   async function api(context, method, path, data) {
@@ -62,13 +62,17 @@ for (const receipt of ['invalid', 'lost']) test(`真实资料业务校验及 ${r
       return route.fulfill(receipt === 'invalid' ? { response, json: { ...body, data: { ...body.data, hasAvatar: false } } } : { status: 503, json: { code: 503, message: '头像回执丢失' } })
     })
     await page.goto('/profile')
+    const nickname = page.getByLabel('昵称', { exact: true })
+    await expect(nickname).toBeVisible()
+    badRead = true
+    await page.reload()
     await expect(page.getByText('个人资料响应格式不正确', { exact: true })).toBeVisible()
-    await expect(page.getByLabel('昵称', { exact: true })).toHaveCount(0)
+    await expect(nickname).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mneme_auth')).username)).toBe(username)
     await shot('profile-invalid-read.png')
     badRead = false
     await page.getByRole('button', { name: '重试 / Retry', exact: true }).click()
-    const nickname = page.getByLabel('昵称', { exact: true }), draft = `资料核对-${suffix.slice(0, 6)}`
+    const draft = `资料核对-${suffix.slice(0, 6)}`
     await nickname.fill(draft)
     await page.getByRole('button', { name: '保存资料', exact: true }).click()
     await expect(page.getByText('资料操作结果尚未确认，请先核对服务端资料。', { exact: true })).toBeVisible()

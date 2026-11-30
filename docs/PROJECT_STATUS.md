@@ -4,7 +4,7 @@
 
 ## P3-06 剩余 REST 业务契约本地验收
 
-记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。P3-06 分支 CI 运行 `46413267125` 的九项门禁中，只有 React Frontend 的 `Run browser tests` 失败，其余作业成功。已在本地复现浏览器用例问题并修正资料库/文档/运维夹具缺失的契约字段，以及损坏创建回执应进入结果核对流程；受影响的桌面浏览器 39 项、ESLint、生产构建/体积门禁和 `git diff --check` 通过。GitHub 不允许当前身份读取失败作业日志（403，要求仓库管理员权限），GitHub CLI token 无效。修复尚未推送，P3-06 主项仍开放，须在修复后的最终 HEAD 九项 CI 全部成功后再关闭。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
+记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 提交 `9c73b39` 的 CI 运行 `46418661850` 中，只有 Full-stack P0 acceptance 的 `profile-read-states-real.spec.js` 两个损坏读取场景失败，其余八项成功。失败源于测试在初次导航前就启用损坏资料响应，使认证上下文和资料页读取并发命中故障夹具。现已将夹具调整为先等待真实资料页加载，再启用损坏响应并重载验证错误态；资料契约/会话定向 53 项、该 E2E 文件 ESLint 与 `git diff --check` 通过。本机真实栈复测受 Docker named pipe 权限阻止，尚未进入应用断言。修复待推送并运行最终 HEAD 全部九项 CI；P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
 
 ## 最近进展：P3-03 记忆管理未知回执
 
