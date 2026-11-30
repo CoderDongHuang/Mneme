@@ -155,6 +155,10 @@ describe('api client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ answers_json: '[]', current_question: -1 })))
     await expect(endpoints.quizDraft(3)).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
 
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ answers_json: '[{}]', current_question: 0 })))
+    await expect(endpoints.saveQuizDraft(3, { answers: ['answer'], current_question: 0 }))
+      .rejects.toMatchObject({ message: '草稿保存回执无法确认，请重试保存', payload: { code: 'INVALID_API_RESPONSE' } })
+
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ id: 4, answers_json: '[]', score: 80, feedback_json: '[]', created_at: '2026-11-30T00:00:00Z' }])))
     await expect(endpoints.quizAttempts(3)).resolves.toHaveLength(1)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ id: 4, answers_json: '[]', score: 120, feedback_json: '[]', created_at: '2026-11-30T00:00:00Z' }])))
