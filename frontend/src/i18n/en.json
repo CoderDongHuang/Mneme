@@ -1414,5 +1414,7 @@
   "操作结果尚未确认，请核对记忆列表后再继续。": "The operation result is unconfirmed. Check the memory list before continuing.",
   "核对记忆列表": "Check memory list",
   "当前列表中没有此记忆。": "This memory is absent from the current list.",
-  "当前记录：{0}；主题：{1}；状态：{2}；标签：{3}；已确认：{4}": "Current record: {0}; topic: {1}; status: {2}; tags: {3}; confirmed: {4}"
+  "当前记录：{0}；主题：{1}；状态：{2}；标签：{3}；已确认：{4}": "Current record: {0}; topic: {1}; status: {2}; tags: {3}; confirmed: {4}",
+  "采用服务端记录": "Use server record",
+  "保留草稿": "Keep draft"
 }
