@@ -4,7 +4,7 @@ import { t, useI18n } from '../i18n'
 import { useState } from 'react'
 import { RefreshCw, Save, Trash2 } from 'lucide-react'
 import useAnalyticsData from '../features/analytics/useAnalyticsData'
-import { FeedbackBlock } from '../components/ui'
+import { FeedbackBlock, PageHeader } from '../components/ui'
 import { Link } from 'react-router-dom'
 import { endpoints } from '../api/client'
 import '../styles/centers.css'
@@ -46,7 +46,7 @@ export default function AnalyticsPage() {
   const score = v => v == null ? t("暂无样本") : fmt.decimal(v)
   const quality = data?.trace_quality
   return <div className="center-page reference-analytics">
-    <header className="center-head"><h1>{t("学习分析")}</h1><button title={t("刷新学习分析")} aria-label={t("刷新学习分析")} disabled={loading || busy} onClick={reads.refresh}><RefreshCw size={18} /></button></header>
+    <PageHeader title={t("学习分析")}><button title={t("刷新学习分析")} aria-label={t("刷新学习分析")} disabled={loading || busy} onClick={reads.refresh}><RefreshCw size={18} /></button></PageHeader>
     <div className="center-toolbar"><label>{t("时间窗口")}<select aria-label={t("时间窗口")} disabled={busy} value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 90].map(d => <option key={d} value={d}>{d}{t(" 天")}</option>)}</select></label><button disabled={!fresh || busy} onClick={exportReport}>{t("导出含统计口径的报告")}</button></div>
     <FeedbackBlock error={reads.error && t('学习分析加载失败：{0}', [t(reads.error)])} onRetry={reads.error ? reads.refresh : undefined} />
     {loading && <p role="status">{t(data ? '正在刷新学习分析…' : '加载中...')}</p>}

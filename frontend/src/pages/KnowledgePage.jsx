@@ -16,7 +16,7 @@ import useKnowledgeReads from '../features/knowledge/useKnowledgeReads'
 import KnowledgeDocumentList from '../features/knowledge/KnowledgeDocumentList'
 import DocumentVersions from '../features/knowledge/DocumentVersions'
 import DocumentDetail from "../components/DocumentDetail";
-import { Modal, FeedbackBlock } from "../components/ui";
+import { Modal, FeedbackBlock, PageHeader } from "../components/ui";
 import { usePreferences } from "../state/PreferencesContext";
 import LoadingState from "../components/LoadingState";
 import StatusBadge from "../components/StatusBadge";
@@ -260,7 +260,7 @@ function KnowledgeView({ session }) {
   const previewDocument = detail === false ? null : documents.find(item => item.id === detail?.id) || (window.innerWidth >= 1280 ? visibleDocuments[0] : null);
   return (
     <div className="knowledge-page reference-knowledge">
-      <header className="knowledge-masthead"><div><h1>{t('知识库')}</h1><p>{t('管理资料、查看解析质量、追踪索引状态')}</p></div></header>
+      <PageHeader title={t('知识库')} description={t('管理资料、查看解析质量、追踪索引状态')} />
       <input ref={replaceRef} type="file" hidden accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.csv,.md,.markdown,.txt,.html,.htm" onChange={event => replaceDocument(event.target.files?.[0])} />
       <input ref={fileRef} type="file" multiple hidden accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.csv,.md,.markdown,.txt,.html,.htm" onChange={event => upload(event.target.files)} />
       <div className="reference-split knowledge-split">

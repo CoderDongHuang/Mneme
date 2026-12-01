@@ -28,6 +28,10 @@
         --mn-success: #4d9a6a;
         --mn-warning: #b88735;
         --mn-danger: #c25b5b;
+        --mn-success-soft: #e8f1eb;
+        --mn-success-text: #356247;
+        --mn-selection: #f3d69a;
+        --mn-overlay: rgb(10 16 12 / 72%);
         --mn-radius-sm: 8px;
         --mn-radius: 8px;
         --mn-radius-lg: 10px;
@@ -58,6 +62,10 @@
         --mn-shadow-soft: 0 1px 2px rgb(0 0 0 / 18%);
         --mn-danger-soft: #3f2825;
         --mn-danger-text: #edb0a8;
+        --mn-success-soft: #253e32;
+        --mn-success-text: #a9d2b4;
+        --mn-selection: #715d35;
+        --mn-overlay: rgb(0 0 0 / 72%);
         --mn-warning-soft: #3c3423;
         --mn-warning-text: #dfc490;
         --mn-code-bg: #121b16;
