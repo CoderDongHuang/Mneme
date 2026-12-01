@@ -2,9 +2,9 @@
 
 更新：2026-12-01。定位为个人与小团队自部署 Beta。
 
-## P3-06 剩余 REST 业务契约本地验收
+## P3-06 已完成
 
-记忆与辅助 REST 契约已完成本地实现。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 首轮 CI 暴露资料页错误提示和浏览器异步确认问题，已修复；`4d98b16` 为 `/profile` 读取补充资料专属格式错误并增加 endpoint 回归，已推送。GitHub CLI 认证有效，`gh auth status` 与 `gh api user` 均通过。运行 `46438737547` 的八项非全栈门禁全部成功。运行 `46444698268` 首次 Full-stack P0 acceptance 因 Maven Central 返回 429 失败，按约定仅重跑该失败作业；后两次全栈重跑均在知识库活动错误清除断言处失败，其余八项门禁成功。运行 `46457908559` 的安全响应摘要定位到通知事件 `aggregate_id` 实际返回数字，而 REST schema 要求字符串，Gateway 已规范新旧事件值。运行 `46462353849` 验证知识库活动回归通过，并暴露测验草稿回执错误提示被 endpoint 通用错误覆盖；`saveQuizDraft` 已保留测验专属错误语义。运行 `46468381374` 的知识库和草稿回执检查通过；测验提交提示也已改为专属文案，最后因客户端文案缺少句号而未匹配页面断言。`submitQuiz` 已对齐句号并补充 endpoint 回归。运行 `46476464958` 最初长期停在全栈第 56 步，八项其他门禁成功；取消后只重跑被取消的全栈作业，重跑推进到设置读回验收时发现 `modelSettings` endpoint 用通用错误替换了模型配置格式错误。运行 `46484853665` 验证模型配置错误修复通过，随后发现整站恢复真实浏览器夹具缺少 schema 必填的 `bytes` 字段，已按所选归档记录补齐夹具。模型配置契约、设置页及整站恢复组件定向测试 117 项、相关 ESLint、整站真实浏览器测试枚举和 `git diff --check` 通过。修复后的代码和测试 HEAD `1e06575` 由运行 `46491813926` 验证，九项 CI 全部成功，全流程 29 分 04 秒，其中 Full-stack P0 acceptance 24 分 38 秒。P3-06 主项仍开放。原审查主项仍为完成 21、未完成 6，另发布收口 1，共剩余 7。
+记忆与辅助 REST 契约已完成并合并。共享 schema、正反例和 REST 生成器类型覆盖记忆 API，以及隐私策略/Trace 删除、审计、恢复演练、整站恢复、运维快照和基础设施诊断；Analytics、Privacy、Operations、Recovery 与 Infrastructure Diagnostics 已切换到统一 endpoint 校验，并保留取消、管理员凭证及提交动作关联检查。Java 实际 HTTP 序列化与三语言 schema cases 已纳入验证。前端全量 979 项、ESLint、生产构建/体积门禁通过，Python 定向 4 项与 Ruff 通过，Java `RestAuxContractTest` 通过，REST 生成器 `--check` 通过。PR #160 最终 HEAD `e541352` 九项 CI 全部成功并以 `c14c9aa` 合并。依赖安全修复 PR #161 最终 HEAD `e5ea2c4` 九项 CI 全部成功并合并。Maven Central 429 修复 PR #162 最终 HEAD `3697c7a` 九项 CI 全部成功并以 `a33eeca` 合并，Java Gateway 镜像构建成功。Google Maven 镜像优先、官方 Central 回退和限定 HTTP 429 退避重试已纳入 Gateway。GitHub CLI `gh auth status` 与 `gh api user` 均通过。P3-06 已关闭。原审查主项完成 22、未完成 5，另发布收口 1，共剩余 6。
 
 ## 最近进展：P3-03 记忆管理未知回执
 
