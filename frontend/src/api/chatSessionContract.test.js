@@ -33,3 +33,17 @@ test.each([
   if (['POST', 'PATCH'].includes(method)) expect(JSON.parse(options.body)).toEqual({ title: '学习' })
   expect(fetch).toHaveBeenCalledOnce()
 })
+
+test.each([
+  ['sessions', 'sessions-object'],
+  ['createSession', 'session-missing-id'],
+  ['sessionMessages', 'history-null-entry'],
+  ['deleteSession', 'deletion-empty-task'],
+])('rejects a malformed successful %s response', async (name, caseId) => {
+  const data = cases.find(value => value.id === caseId).data
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data }),
+  }))
+
+  await expect(endpoints[name]()).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+})

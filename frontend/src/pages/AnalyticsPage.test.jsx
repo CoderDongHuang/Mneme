@@ -4,7 +4,19 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import AnalyticsPage from './AnalyticsPage'
 import { api } from '../api/client'
-vi.mock('../api/client', () => ({ api: vi.fn() }))
+vi.mock('../api/client', async () => {
+  const api = vi.fn()
+  const { validAnalyticsSummary, validFeedbackReceipt } = await import('../features/analytics/analyticsValidation')
+  const checked = (promise, valid, status) => promise.then(value => {
+    if (!valid(value, status)) throw new Error(status ? '反馈操作回执异常，请刷新核实后重试。' : '学习分析响应异常，请重试。')
+    return value
+  })
+  return { api, endpoints: {
+    analytics: (days, options) => checked(api(`/analytics?days=${days}`, options), value => validAnalyticsSummary(value, days)),
+    saveAnalyticsFeedback: body => checked(api('/analytics/feedback', { method: 'PUT', body: JSON.stringify(body) }), validFeedbackReceipt, 'saved'),
+    deleteAnalyticsFeedback: id => checked(api(`/analytics/feedback/${encodeURIComponent(id)}`, { method: 'DELETE' }), validFeedbackReceipt, 'deleted'),
+  } }
+})
 
 const empty = (overrides = {}) => ({ topics: [], daily: [], feedback_summary: [], feedback: [], answers: [{ id: 44, excerpt: '回答摘录' }], trace_quality: { status: 'unavailable' }, ...overrides })
 const sample = topic => empty({ topics: [{ topic, observations: 4, average_score: 75, success_rate: .75 }] })

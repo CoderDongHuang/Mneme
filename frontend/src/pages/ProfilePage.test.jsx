@@ -197,7 +197,9 @@ test('unverified confirmation is not accepted, and a late reconciliation cannot 
   endpoints.confirmEmailVerification.mockResolvedValueOnce(profile)
   const view = mount()
   fireEvent.change(await screen.findByLabelText('邮箱验证码'), { target: { value: 'a'.repeat(64) } })
-  fireEvent.click(screen.getByRole('button', { name: '验证邮箱', exact: true }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '验证邮箱', exact: true }))
+  })
   expect(await screen.findByRole('alert')).toHaveTextContent('资料操作结果尚未确认')
   expect(screen.getByLabelText('邮箱验证码')).toHaveValue('a'.repeat(64))
   let release

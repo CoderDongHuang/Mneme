@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "$defs": {
+    "KnowledgeDocument": {
+      "type": "object",
+      "required": ["id", "kbId", "fileName", "status"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 }, "kbId": { "type": "integer", "minimum": 1 },
+        "fileName": { "type": "string", "minLength": 1 }, "filePath": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "status": { "type": "string", "minLength": 1 }, "parseTaskId": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "chunkCount": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "errorMessage": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "parseReport": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "indexGeneration": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "createdAt": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "updatedAt": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "KnowledgeDocumentList": { "type": "array", "items": { "$ref": "#/$defs/KnowledgeDocument" } },
+    "KnowledgeDocumentVersion": {
+      "type": "object", "required": ["version_number", "active"],
+      "properties": {
+        "version_number": { "type": "integer", "minimum": 1 }, "active": { "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }] },
+        "file_name": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "sha256": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "size_bytes": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "created_at": { "anyOf": [{ "type": "string" }, { "type": "integer" }, { "type": "null" }] }
+      }
+    },
+    "KnowledgeDocumentVersions": { "type": "array", "items": { "$ref": "#/$defs/KnowledgeDocumentVersion" } },
+    "KnowledgeActionReceipt": {
+      "anyOf": [
+        { "type": "object", "required": ["accepted"], "properties": { "accepted": { "type": "boolean" } } },
+        { "type": "object", "required": ["deleted"], "properties": { "deleted": { "type": "boolean" } } },
+        { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "minLength": 1 } } }
+      ]
+    },
+    "TagList": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "AuthResponse": {
+      "type": "object", "required": ["userId", "username"],
+      "properties": { "userId": { "type": "integer", "minimum": 1 }, "username": { "type": "string", "minLength": 1 } }
+    },
+    "PasswordResetReceipt": { "type": "object", "properties": { "message": { "type": "string" }, "expiresInSeconds": { "type": "integer", "minimum": 1 } } },
+    "ChatStopReceipt": { "type": "object", "properties": { "status": { "type": "string" }, "stopped": { "type": "boolean" }, "request_id": { "type": "string" } } },
+    "NotificationEvent": {
+      "type": "object",
+      "required": ["id", "event_type", "severity"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "event_type": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["info", "warning", "error"] },
+        "task_id": { "type": "string" }, "task_type": { "type": "string" },
+        "aggregate_id": { "type": "string" }, "status": { "type": "string" },
+        "attempt_count": { "type": "integer", "minimum": 0 }, "max_attempts": { "type": "integer", "minimum": 0 },
+        "error_code": { "type": "string" }, "error_message": { "type": "string" },
+        "created_at": { "type": "string" }, "updated_at": { "type": "string" }
+      }
+    },
+    "NotificationList": { "type": "array", "items": { "$ref": "#/$defs/NotificationEvent" } },
+    "NotificationReadyEvent": { "type": "object", "required": ["status"], "properties": { "status": { "const": "connected" } } },
+    "HealthComponentStatus": { "enum": ["up", "down"] },
+    "HealthObject": {
+      "type": "object", "required": ["status", "service", "components"],
+      "properties": {
+        "status": { "enum": ["ok", "degraded"] }, "service": { "const": "mneme-java-gateway" },
+        "components": { "type": "object", "required": ["database", "pythonAgent"], "properties": {
+          "database": { "$ref": "#/$defs/HealthComponentStatus" }, "pythonAgent": { "$ref": "#/$defs/HealthComponentStatus" }
+        } }
+      }
+    },
+    "PrivacyPolicy": {
+      "type": "object", "required": ["cloud_allowed", "trace_days", "trace_max_days", "providers", "sending_scope", "offline_embeddings"],
+      "properties": {
+        "cloud_allowed": { "type": "boolean" }, "trace_days": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "trace_max_days": { "type": "integer", "minimum": 1 }, "providers": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "sending_scope": { "type": "array", "items": { "type": "string", "minLength": 1 } }, "offline_embeddings": { "type": "boolean" }
+      }
+    },
+    "PrivacyPolicyRequest": { "type": "object", "required": ["cloud_allowed", "trace_days"], "properties": { "cloud_allowed": { "type": "boolean" }, "trace_days": { "type": "integer", "minimum": 1, "maximum": 365 } } },
+    "TraceDeletionReceipt": { "type": "object", "required": ["deleted"], "properties": { "deleted": { "type": "integer", "minimum": 0 } } },
+    "AuditLog": {
+      "type": "object", "required": ["id", "userId", "action", "resource", "statusCode", "clientIp", "traceId", "createdAt"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 }, "userId": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "action": { "type": "string", "minLength": 1 }, "resource": { "type": "string" },
+        "statusCode": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "clientIp": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "traceId": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "createdAt": { "type": "string", "minLength": 1 }
+      }
+    },
+    "AuditLogList": { "type": "array", "items": { "$ref": "#/$defs/AuditLog" } },
+    "RecoveryDrillRun": {
+      "type": "object", "required": ["id", "run_number"], "properties": {
+        "id": { "type": "integer", "minimum": 1 }, "run_number": { "type": "integer", "minimum": 1 },
+        "created_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "status": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "conclusion": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "html_url": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "RecoveryDrillHistory": { "type": "object", "required": ["runs"], "properties": { "runs": { "type": "array", "items": { "$ref": "#/$defs/RecoveryDrillRun" } } } },
+    "RecoveryDrillJobStep": { "type": "object", "required": ["number", "name"], "properties": { "number": { "type": "integer", "minimum": 1 }, "name": { "type": "string" }, "status": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "conclusion": { "anyOf": [{ "type": "string" }, { "type": "null" }] } } },
+    "RecoveryDrillJob": { "type": "object", "required": ["id", "name", "steps"], "properties": { "id": { "type": "integer", "minimum": 1 }, "name": { "type": "string" }, "steps": { "type": "array", "items": { "$ref": "#/$defs/RecoveryDrillJobStep" } } } },
+    "RecoveryDrillArtifact": { "type": "object", "required": ["id", "name", "size_in_bytes", "expired"], "properties": { "id": { "type": "integer", "minimum": 1 }, "name": { "type": "string" }, "size_in_bytes": { "type": "integer", "minimum": 0 }, "expired": { "type": "boolean" } } },
+    "RecoveryDrillEvidence": { "type": "object", "required": ["run", "jobs", "artifacts"], "properties": { "run": { "$ref": "#/$defs/RecoveryDrillRun" }, "jobs": { "type": "array", "items": { "$ref": "#/$defs/RecoveryDrillJob" } }, "artifacts": { "type": "array", "items": { "$ref": "#/$defs/RecoveryDrillArtifact" } } } },
+    "AcceptedReceipt": { "type": "object", "required": ["status"], "properties": { "status": { "const": "accepted" } } },
+    "SiteRecoveryArchive": { "type": "object", "required": ["name", "bytes"], "properties": { "name": { "type": "string", "minLength": 1 }, "bytes": { "type": "integer", "minimum": 0 } } },
+    "SiteRecoveryJob": { "type": "object", "required": ["id", "action", "created_at", "status"], "properties": { "id": { "type": "string", "minLength": 1 }, "action": { "enum": ["backup", "restore"] }, "archive": { "type": "string" }, "sha256": { "type": "string" }, "created_at": { "type": "string", "minLength": 1 }, "status": { "enum": ["queued", "running", "completed", "failed", "interrupted"] }, "message": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "checkpoint": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "report": { "anyOf": [{ "type": "object" }, { "type": "null" }] } } },
+    "SiteRecoveryHistory": { "type": "object", "required": ["archives", "jobs"], "properties": { "archives": { "type": "array", "items": { "$ref": "#/$defs/SiteRecoveryArchive" } }, "jobs": { "type": "array", "items": { "$ref": "#/$defs/SiteRecoveryJob" } } } },
+    "SiteRecoveryPreview": { "type": "object", "required": ["name", "sha256", "bytes", "compatible", "verified", "security", "metadata", "overwrites"], "properties": { "name": { "type": "string", "minLength": 1 }, "sha256": { "type": "string", "minLength": 64, "maxLength": 64 }, "bytes": { "type": "integer", "minimum": 0 }, "created_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "version": { "type": "integer", "minimum": 1 }, "security": { "type": "object" }, "metadata": { "type": "object" }, "compatible": { "const": true }, "verified": { "const": true }, "overwrites": { "type": "array", "items": { "type": "string" } }, "preserves": { "type": "array", "items": { "type": "string" } }, "rollback": { "type": "string" } } },
+    "OperationsSnapshot": { "type": "object", "required": ["health", "mail", "model_keys", "storage", "capacity", "rate_limits", "monitoring", "queue", "sagas", "deletion_tasks", "task_alerts", "task_data_status", "checked_at"], "properties": { "health": { "type": "object", "required": ["mysql", "redis", "agent"], "properties": { "mysql": { "enum": ["up", "down"] }, "redis": { "enum": ["up", "down"] }, "agent": { "type": "object" } } }, "mail": { "type": "object" }, "model_keys": { "type": "object" }, "storage": { "type": "object" }, "capacity": { "type": "object" }, "rate_limits": { "type": "object" }, "monitoring": { "type": "object" }, "queue": { "type": "array", "items": { "type": "object" } }, "sagas": { "type": "array", "items": { "type": "object" } }, "deletion_tasks": { "type": "array", "items": { "type": "object" } }, "task_alerts": { "type": "array", "items": { "type": "object" } }, "task_data_status": { "enum": ["available", "unavailable"] }, "checked_at": { "type": "string", "minLength": 1 } } },
+    "DiagnosticStage": { "enum": ["passed", "failed", "not_checked", "not_run", "not_required", "not_applicable"] },
+    "InfrastructureDiagnostic": { "type": "object", "required": ["configuration", "connection", "operation", "cleanup", "code", "checked_at", "latency_ms"], "properties": { "configuration": { "enum": ["present", "missing"] }, "connection": { "$ref": "#/$defs/DiagnosticStage" }, "operation": { "$ref": "#/$defs/DiagnosticStage" }, "cleanup": { "$ref": "#/$defs/DiagnosticStage" }, "code": { "enum": ["OK", "NOT_CONFIGURED", "NOT_RUN", "CONNECTION_FAILED", "OPERATION_FAILED", "CLEANUP_FAILED", "KEY_CHECK_FAILED", "BUSY", "VERIFIED_EMAIL_REQUIRED", "RATE_LIMITED", "SMTP_ACCEPTED", "INVALID_DIAGNOSTIC_RESPONSE"] }, "checked_at": { "type": "string", "minLength": 1 }, "latency_ms": { "type": "integer", "minimum": 0 } } },
+    "ArchiveCounts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+    "ArchivePreview": {
+      "type": "object", "required": ["sha256", "bytes", "version", "created_at", "encrypted", "compatible", "scope", "counts", "missing_files", "same_name_libraries", "mode", "overwritten"],
+      "properties": {
+        "sha256": { "type": "string", "minLength": 64, "maxLength": 64 }, "bytes": { "type": "integer", "minimum": 0 },
+        "version": { "type": "integer", "minimum": 1 }, "created_at": { "type": "string", "minLength": 1 },
+        "encrypted": { "type": "boolean" }, "compatible": { "const": true },
+        "scope": { "enum": ["all", "knowledge", "conversations", "learning"] }, "counts": { "$ref": "#/$defs/ArchiveCounts" },
+        "missing_files": { "type": "integer", "minimum": 0 }, "same_name_libraries": { "type": "array", "items": { "type": "string" } },
+        "mode": { "const": "additive" }, "overwritten": { "const": 0 }
+      }
+    },
+    "ArchiveReceipt": {
+      "type": "object", "required": ["status", "version", "counts"],
+      "properties": { "status": { "const": "imported" }, "version": { "type": "integer", "minimum": 1 }, "counts": { "$ref": "#/$defs/ArchiveCounts" } }
+    },
+    "ArchiveImportReceipt": {
+      "type": "object", "required": ["status", "workspace", "original_files", "documents", "message"],
+      "properties": {
+        "status": { "const": "imported" }, "workspace": { "$ref": "#/$defs/ArchiveReceipt" },
+        "original_files": { "enum": ["restored", "partial"] }, "documents": { "type": "object", "required": ["restored", "skipped"], "properties": { "restored": { "type": "integer", "minimum": 0 }, "skipped": { "type": "integer", "minimum": 0 } } },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "MetricHistoryEntry": {
+      "type": "object", "required": ["snapshot_date", "plan_completion_rate", "review_due", "reviewed_total", "average_interval_days", "quiz_average_score", "quiz_attempts", "mistake_cards", "pending_weak_points"],
+      "properties": {
+        "snapshot_date": { "type": "string", "minLength": 1 },
+        "plan_completion_rate": { "type": "number", "minimum": 0 }, "review_due": { "type": "integer", "minimum": 0 },
+        "reviewed_total": { "type": "integer", "minimum": 0 }, "average_interval_days": { "type": "number", "minimum": 0 },
+        "quiz_average_score": { "type": "number", "minimum": 0 }, "quiz_attempts": { "type": "integer", "minimum": 0 },
+        "mistake_cards": { "type": "integer", "minimum": 0 }, "pending_weak_points": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MetricHistory": { "type": "array", "items": { "$ref": "#/$defs/MetricHistoryEntry" } },
+    "Metrics": {
+      "type": "object", "required": ["plans", "reviews", "quizzes", "mistakes", "learning_effect", "history"],
+      "properties": {
+        "plans": { "type": "object", "required": ["total", "completed", "completion_rate"], "properties": { "total": { "type": "integer", "minimum": 0 }, "completed": { "type": "integer", "minimum": 0 }, "completion_rate": { "type": "number", "minimum": 0 } } },
+        "reviews": { "type": "object", "required": ["total", "reviewed", "due", "average_interval_days"], "properties": { "total": { "type": "integer", "minimum": 0 }, "reviewed": { "type": "integer", "minimum": 0 }, "due": { "type": "integer", "minimum": 0 }, "average_interval_days": { "type": "number", "minimum": 0 } } },
+        "quizzes": { "type": "object", "required": ["total", "attempts", "average_score"], "properties": { "total": { "type": "integer", "minimum": 0 }, "attempts": { "type": "integer", "minimum": 0 }, "average_score": { "type": "number", "minimum": 0 } } },
+        "mistakes": { "type": "object", "required": ["cards_created", "conversion_rate_proxy", "pending_weak_points"], "properties": { "cards_created": { "type": "integer", "minimum": 0 }, "conversion_rate_proxy": { "type": "number", "minimum": 0 }, "pending_weak_points": { "type": "integer", "minimum": 0 } } },
+        "learning_effect": { "type": "object", "required": ["observations", "signal", "status"], "properties": { "observations": { "type": "integer", "minimum": 0 }, "average_score": { "type": "number" }, "early_score": { "type": "number" }, "recent_score": { "type": "number" }, "score_delta": { "type": "number" }, "retention_rate": { "type": "number", "minimum": 0 }, "review_interval_multiplier": { "type": "number", "minimum": 0 }, "signal": { "type": "string", "minLength": 1 }, "status": { "type": "string", "minLength": 1 } } },
+        "history": { "$ref": "#/$defs/MetricHistory" }
+      }
+    },
+    "Branch": {
+      "type": "object", "required": ["id", "source_session_id", "branch_session_id", "label"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 }, "user_id": { "type": "integer", "minimum": 1 },
+        "source_session_id": { "type": "integer", "minimum": 1 }, "source_message_id": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "branch_session_id": { "type": "integer", "minimum": 1 }, "label": { "type": "string", "minLength": 1 },
+        "source_title": { "type": "string" }, "branch_title": { "type": "string" }, "created_at": { "type": "string", "minLength": 1 }
+      }
+    },
+    "BranchList": { "type": "array", "items": { "$ref": "#/$defs/Branch" } },
+    "BranchMessage": {
+      "type": "object", "required": ["id", "role", "content", "created_at"],
+      "properties": { "id": { "type": "integer", "minimum": 1 }, "role": { "type": "string", "minLength": 1 }, "content": { "type": "string" }, "created_at": { "type": "string", "minLength": 1 } }
+    },
+    "BranchComparison": {
+      "type": "object", "required": ["branch", "source_messages", "branch_messages"],
+      "properties": { "branch": { "$ref": "#/$defs/Branch" }, "source_messages": { "type": "array", "items": { "$ref": "#/$defs/BranchMessage" } }, "branch_messages": { "type": "array", "items": { "$ref": "#/$defs/BranchMessage" } } }
+    },
+    "RetrievalChunk": {
+      "type": "object", "required": ["content", "metadata", "score"],
+      "properties": {
+        "content": { "type": "string" }, "metadata": { "type": "object" }, "score": { "type": "number" }, "id": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "retrieval_ranks": { "type": "object", "additionalProperties": { "type": "integer" } }, "retrieval_channels": { "type": "array", "items": { "type": "string" } },
+        "distance": { "anyOf": [{ "type": "number" }, { "type": "null" }] }, "lexical_score": { "anyOf": [{ "type": "number" }, { "type": "null" }] }, "term_coverage": { "anyOf": [{ "type": "number" }, { "type": "null" }] }
+      }
+    },
+    "RetrievalDebug": {
+      "type": "object", "required": ["query", "chunks"],
+      "properties": { "query": { "type": "string" }, "chunks": { "type": "array", "items": { "$ref": "#/$defs/RetrievalChunk" } }, "document_ids": { "type": "array", "items": { "type": "string" } } }
+    }
+  }
+}

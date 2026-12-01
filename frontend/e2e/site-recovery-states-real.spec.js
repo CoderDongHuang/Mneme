@@ -119,8 +119,9 @@ test('整站恢复真实权限和执行器状态，隔离归档校验与锁定�
     await page.route('**/api/v1/admin/recovery/site/preview', async route => {
       expect(route.request().method()).toBe('POST'); previewRequests++
       const archive = route.request().postDataJSON().archive
+      const archiveRecord = archives.find(item => item.name === archive)
       if (archive === 'site-a.tar.gz') await new Promise(resolve => { releasePreview = resolve })
-      return route.fulfill(payload({ name: archive, verified: true, compatible: true, sha256: 'a'.repeat(64), security: { encrypted: true, signed: true }, metadata: { application_schema_max: 30 }, overwrites: ['MySQL', 'Redis'] })).catch(() => {})
+      return route.fulfill(payload({ name: archive, bytes: archiveRecord.bytes, verified: true, compatible: true, sha256: 'a'.repeat(64), security: { encrypted: true, signed: true }, metadata: { application_schema_max: 30 }, overwrites: ['MySQL', 'Redis'] })).catch(() => {})
     })
     await site().getByLabel('选择整站归档', { exact: true }).selectOption('site-a.tar.gz')
     await site().getByRole('button', { name: '验证完整性与兼容性', exact: true }).click()

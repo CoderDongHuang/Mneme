@@ -6,6 +6,7 @@ import { RefreshCw, Save, Trash2 } from 'lucide-react'
 import useAnalyticsData from '../features/analytics/useAnalyticsData'
 import { FeedbackBlock } from '../components/ui'
 import { Link } from 'react-router-dom'
+import { endpoints } from '../api/client'
 import '../styles/centers.css'
 
 import { MetricCards } from '../components/ReferenceUI'
@@ -30,10 +31,10 @@ export default function AnalyticsPage() {
   const [form, setForm] = useState({ message_id: '', outcome: 'helpful', citation_rating: 'unclear', reason: 'none', note: '' })
   function save(event) {
     event.preventDefault()
-    void reads.mutate('/analytics/feedback', { method: 'PUT', body: JSON.stringify({ ...form, message_id: Number(form.message_id) }) }, 'saved', '反馈已保存')
+    void reads.mutate(() => endpoints.saveAnalyticsFeedback({ ...form, message_id: Number(form.message_id) }), '反馈已保存')
   }
   function remove(id) {
-    void reads.mutate(`/analytics/feedback/${id}`, { method: 'DELETE' }, 'deleted', '反馈已删除')
+    void reads.mutate(() => endpoints.deleteAnalyticsFeedback(id), '反馈已删除')
   }
   const field = key => ({ value: form[key], onChange: e => setForm(v => ({ ...v, [key]: e.target.value })) })
   function exportReport() {

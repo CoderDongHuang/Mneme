@@ -40,3 +40,26 @@ test.each([
   if (name === 'changePassword') expect(JSON.parse(options.body)).toEqual(args[0])
   expect(fetch).toHaveBeenCalledOnce()
 })
+
+test.each([
+  ['profile', 'profile-null'],
+  ['authSessions', 'sessions-null'],
+  ['requestEmailVerification', 'email-receipt-null'],
+  ['deleteAccount', 'account-delete-missing-status'],
+  ['changePassword', 'void-object'],
+])('rejects a malformed successful %s response', async (name, caseId) => {
+  const data = cases.find(value => value.id === caseId).data
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data }),
+  }))
+
+  await expect(endpoints[name]({})).rejects.toMatchObject({ status: 200, payload: { code: 'INVALID_API_RESPONSE' } })
+})
+
+test('reports malformed profile reads with the profile-specific error', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ code: 200, data: null }),
+  }))
+
+  await expect(endpoints.profile()).rejects.toMatchObject({ message: '个人资料响应格式不正确' })
+})

@@ -3,7 +3,17 @@ import userEvent from '@testing-library/user-event'
 import { vi, test, expect, beforeEach } from 'vitest'
 import OperationsPage from './OperationsPage'
 import { api } from '../api/client'
-vi.mock('../api/client', () => ({ api: vi.fn() }))
+vi.mock('../api/client', () => {
+  const api = vi.fn()
+  return { api, endpoints: {
+    adminOperations: (token, options = {}) => api('/admin/operations', { ...options, headers: { 'X-Admin-Token': token } }),
+    adminAudit: async (token, options = {}) => {
+      const value = await api('/admin/audit', { ...options, headers: { 'X-Admin-Token': token } })
+      if (!Array.isArray(value)) throw new Error('运维响应格式不正确，请重试。')
+      return value
+    },
+  } }
+})
 beforeEach(() => vi.clearAllMocks())
 
 test('operational measurements use ratio percent, IEC bytes and do not turn missing latency into zero', async () => {

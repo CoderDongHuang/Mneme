@@ -8,6 +8,22 @@ import { setTimeout as delay } from 'node:timers/promises'
 test.skip(process.env.MNEME_REAL_E2E !== 'true', '需要真实 Gateway、MySQL 和 Agent')
 test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
+function notificationEventIssues(event) {
+  if (event === null || typeof event !== 'object' || Array.isArray(event)) return ['event']
+  const issues = []
+  if (!Number.isSafeInteger(event.id) || event.id < 1) issues.push('id')
+  if (typeof event.event_type !== 'string' || !event.event_type) issues.push('event_type')
+  if (!['info', 'warning', 'error'].includes(event.severity)) issues.push('severity')
+  for (const key of ['task_id', 'task_type', 'aggregate_id', 'status', 'error_code',
+    'error_message', 'created_at', 'updated_at']) {
+    if (event[key] != null && typeof event[key] !== 'string') issues.push(key)
+  }
+  for (const key of ['attempt_count', 'max_attempts']) {
+    if (event[key] != null && (!Number.isSafeInteger(event[key]) || event[key] < 0)) issues.push(key)
+  }
+  return issues
+}
+
 test('知识库独立重试、筛选空状态与真实删除回执不受轮询故障覆盖', async ({ page }, testInfo) => {
   test.setTimeout(180000)
   const mysql = execFileSync('docker', ['ps', '--filter', 'label=com.docker.compose.service=mysql', '--filter', 'label=com.docker.compose.container-number=1', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim()
@@ -17,8 +33,11 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
   const username = `kbqa_${suffix.slice(0, 12)}`, password = `KnowledgeQA!${suffix}`
   let account, cleanup, failBases = true, failDocuments = true, failActivity = true, deleteCount = 0
   let holdDocuments = false, releaseDocuments, documentPollHeld = false
+  let holdActivity = false, releaseActivity, activityPollHeld = false
   let invalidIndexReport = true, invalidPreview = true
+  let notificationResponseSummary = null
   const heldDocuments = new Promise(resolve => { releaseDocuments = resolve })
+  const heldActivity = new Promise(resolve => { releaseActivity = resolve })
   async function api(method, path, data) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const response = await page.request[method]('/api/v1' + path, { data, timeout: 45000 })
@@ -70,7 +89,28 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
       body.data.parse_report.pages = [{ page: 1, blocks: [{ content: {} }] }]
       await route.fulfill({ response, json: body })
     })
-    await page.route('**/api/v1/notifications', route => failActivity ? route.abort('failed') : route.continue())
+    await page.route('**/api/v1/notifications', async route => {
+      if (failActivity) return route.abort('failed')
+      if (holdActivity) { activityPollHeld = true; await heldActivity }
+      const response = await route.fetch()
+      const body = await response.json()
+      notificationResponseSummary = {
+        httpStatus: response.status(),
+        resultCode: body.code,
+        isList: Array.isArray(body.data),
+        eventCount: Array.isArray(body.data) ? body.data.length : null,
+        events: Array.isArray(body.data) ? body.data.slice(0, 5).map(event => ({
+          invalidFields: notificationEventIssues(event),
+          idType: typeof event?.id,
+          eventType: event?.event_type,
+          severity: event?.severity,
+          fieldTypes: Object.fromEntries(['task_id', 'task_type', 'aggregate_id', 'status',
+            'attempt_count', 'max_attempts', 'error_code', 'error_message', 'created_at', 'updated_at']
+            .map(key => [key, event?.[key] == null ? 'absent' : typeof event[key]])),
+        })) : [],
+      }
+      await route.fulfill({ response, json: body })
+    })
     await page.route(`**/api/v1/knowledge/document/${documentId}`, async route => {
       if (route.request().method() === 'DELETE') { deleteCount++; failDocuments = true }
       await route.continue()
@@ -123,7 +163,13 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
     await search.fill('')
     await expect(documents).toHaveAttribute('aria-busy', 'false')
     failActivity = false
+    holdActivity = true
     await activity.getByRole('button', { name: '重试 / Retry' }).click()
+    await expect.poll(() => activityPollHeld).toBe(true)
+    await expect(activity).toHaveAttribute('aria-busy', 'true')
+    holdActivity = false
+    releaseActivity()
+    await expect(activity).toHaveAttribute('aria-busy', 'false')
     await expect(activity.getByRole('alert')).toHaveCount(0)
     page.on('dialog', dialog => dialog.accept())
     await page.locator('summary[aria-label="文档操作：knowledge-state-qa.txt"]').click()
@@ -145,6 +191,7 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
     // Keep limited synthetic-test state before cleanup closes the page. Never
     // attach storageState, credentials, service bodies or arbitrary page text.
     if (!page.isClosed()) {
+      console.log('Knowledge notification response diagnostics:', JSON.stringify(notificationResponseSummary))
       const state = await page.evaluate(() => ({
         search: document.querySelector('input[aria-label="筛选文档"]')?.value,
         reads: [...document.querySelectorAll('section[aria-busy]')].map(node => ({
@@ -153,12 +200,14 @@ test('知识库独立重试、筛选空状态与真实删除回执不受轮询�
         })),
         rows: document.querySelectorAll('.document-row').length,
         empty: [...document.querySelectorAll('.documents-empty strong')].map(node => node.textContent),
+        notificationResponse: notificationResponseSummary,
       })).catch(() => ({ unavailable: true }))
       await testInfo.attach('knowledge-read-state', { body: JSON.stringify(state), contentType: 'application/json' })
     }
     throw error
   } finally {
     releaseDocuments()
+    releaseActivity()
     test.setTimeout(testInfo.timeout + 90000)
     if (!account && sql(`SELECT COUNT(*) FROM user WHERE username='${username}'`) === '1') account = await api('post', '/auth/login', { username, password })
     if (account) {

@@ -1,8 +1,69 @@
 import { validChatEvent } from './chatStreamContract'
 import { matchesSchema } from './schemaContract'
 import resultSchema from '../../../contracts/gateway-result.schema.json'
+import profileContract from '../../../contracts/profile.schema.json'
+import sessionContract from '../../../contracts/chat-session.schema.json'
+import knowledgeBaseContract from '../../../contracts/knowledge-base.schema.json'
 import { validDocumentPreview } from '../features/knowledge/previewValidation'
+import { validAnalyticsSummary, validFeedbackRequest, validFeedbackReceipt } from '../features/analytics/analyticsValidation'
+import {
+  validManagedMemoryList,
+  validManagedMemoryMutation,
+  validMemoryOperation,
+  validMemoryRead,
+  validMemoryRestore,
+  validMemoryVersions,
+  validPendingMemoryList,
+} from './memoryContract'
+import {
+  validArchiveReceipt,
+  validArchivePreview,
+  validArchiveImportReceipt,
+  validAuthResponse,
+  validAuditLogList,
+  validChatStopReceipt,
+  validBranchComparison,
+  validBranchList,
+  validBranch,
+  validKnowledgeActionReceipt,
+  validKnowledgeDocument,
+  validKnowledgeDocumentList,
+  validKnowledgeDocumentVersions,
+  validNotificationList,
+  validNotificationEvent,
+  validNotificationReadyEvent,
+  validPrivacyPolicy,
+  validPrivacyPolicyRequest,
+  validPasswordResetReceipt,
+  validTraceDeletionReceipt,
+  validRecoveryDrillHistory,
+  validRecoveryDrillEvidence,
+  validAcceptedReceipt,
+  validSiteRecoveryHistory,
+  validSiteRecoveryPreview,
+  validSiteRecoveryJob,
+  validOperationsSnapshot,
+  validInfrastructureDiagnostic,
+  validMetricHistory,
+  validMetrics,
+  validRetrievalDebug,
+  validTags,
+} from './restAuxContract'
 import { t } from '../i18n'
+import {
+  validAttemptsTransport,
+  validDraftTransport,
+  validQuiz,
+  validQuizzes,
+  validReportReceipt,
+  validSubmissionTransport,
+} from '../features/quiz/quizValidation'
+import { validPlan, validPlans, validReview, validReviews } from '../features/review/reviewValidation'
+import { validOperations, validTaskActionReceipt, validTasks } from '../features/tasks/taskValidation'
+import { validProfile, validAuthSessions, validEmailReceipt } from '../features/profile/profileValidation'
+import { validPreferences } from '../features/settings/preferencesValidation'
+import { validHealth, validModelSettings, validPersonalProbe, validProviders } from '../features/settings/settingsValidation'
+import { validSessions, validBases, validKnowledgeBase } from './collectionValidation'
 
 const API_BASE = '/api/v1'
 
@@ -40,6 +101,13 @@ function errorMessage(payload, fallback) {
 function responseError(response, payload) {
   return new ApiError(errorMessage(payload, httpErrorMessage(response)), response.status, payload)
 }
+
+function requireContract(value, validator, message = '服务返回的数据格式异常，请刷新核实后再操作') {
+  if (!validator(value)) throw new ApiError(message, 200, { code: 'INVALID_API_RESPONSE' })
+  return value
+}
+
+const validVoidReceipt = value => matchesSchema(profileContract.$defs.VoidReceipt, value, profileContract.$defs)
 
 async function parseResponse(response, path) {
   if (response.status === 401) window.dispatchEvent(new Event('mneme:unauthorized'))
@@ -166,127 +234,180 @@ export async function streamChat(payload, { signal, onEvent }) {
 }
 
 export const endpoints = {
-  stopChat: (body) => api('/chat/stop', { method: 'POST', body: JSON.stringify(body) }),
-  preferences: () => api('/settings/preferences'),
-  savePreferences: (body) => api('/settings/preferences', { method: 'PUT', body: JSON.stringify(body) }),
-  modelSettings: (options) => api('/settings/models', options),
-  saveModelSettings: (body, options) => api('/settings/models', { ...options, method: 'PUT', body: JSON.stringify(body) }),
-  testModelSettings: (body, options) => api('/settings/models/test', { ...options, method: 'POST', body: JSON.stringify(body) }),
+  stopChat: async (body) => requireContract(await api('/chat/stop', { method: 'POST', body: JSON.stringify(body) }), validChatStopReceipt),
+  preferences: async () => requireContract(await api('/settings/preferences'), validPreferences),
+  savePreferences: async (body) => requireContract(await api('/settings/preferences', { method: 'PUT', body: JSON.stringify(body) }), validPreferences),
+  modelSettings: async (options) => requireContract(await api('/settings/models', options), validModelSettings, t('模型配置响应格式不正确')),
+  saveModelSettings: async (body, options) => requireContract(await api('/settings/models', { ...options, method: 'PUT', body: JSON.stringify(body) }), validModelSettings, t('模型配置响应格式不正确')),
+  testModelSettings: async (body, options) => requireContract(await api('/settings/models/test', { ...options, method: 'POST', body: JSON.stringify(body) }), validPersonalProbe),
   /** @returns {Promise<import('./generated/profile').AuthSessionList>} */
-  authSessions: () => api('/profile/sessions'),
-  revokeAuthSession: (id) => api(`/profile/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  quizDraft: (id, options) => api(`/workspace/quizzes/${id}/draft`, options),
-  saveQuizDraft: (id, body) => api(`/workspace/quizzes/${id}/draft`, { method: 'PUT', body: JSON.stringify(body) }),
-  quizAttempts: (id, options) => api(`/workspace/quizzes/${id}/attempts`, options),
-  reportQuestion: (id, body) => api(`/workspace/quizzes/${id}/reports`, { method: 'POST', body: JSON.stringify(body) }),
-  login: (body) => api('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
-  register: (body) => api('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
-  logout: () => api('/auth/logout', { method: 'POST' }),
-  resetPassword: (body) => api('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
-  requestPasswordReset: (body) => api('/auth/password-reset/request', { method: 'POST', body: JSON.stringify(body) }),
-  confirmPasswordReset: (body) => api('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify(body) }),
+  authSessions: async () => requireContract(await api('/profile/sessions'), validAuthSessions),
+  revokeAuthSession: async (id) => requireContract(await api(`/profile/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }), validVoidReceipt),
+  quizDraft: async (id, options) => requireContract(await api(`/workspace/quizzes/${id}/draft`, options), validDraftTransport),
+  saveQuizDraft: async (id, body) => requireContract(await api(`/workspace/quizzes/${id}/draft`, { method: 'PUT', body: JSON.stringify(body) }), validDraftTransport, '草稿保存回执无法确认，请重试保存'),
+  quizAttempts: async (id, options) => requireContract(await api(`/workspace/quizzes/${id}/attempts`, options), validAttemptsTransport),
+  reportQuestion: async (id, body) => requireContract(await api(`/workspace/quizzes/${id}/reports`, { method: 'POST', body: JSON.stringify(body) }), validReportReceipt),
+  login: async (body) => requireContract(await api('/auth/login', { method: 'POST', body: JSON.stringify(body) }), validAuthResponse),
+  register: async (body) => requireContract(await api('/auth/register', { method: 'POST', body: JSON.stringify(body) }), validAuthResponse),
+  logout: async () => requireContract(await api('/auth/logout', { method: 'POST' }), validVoidReceipt),
+  resetPassword: async (body) => requireContract(await api('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }), validVoidReceipt),
+  requestPasswordReset: async (body) => requireContract(await api('/auth/password-reset/request', { method: 'POST', body: JSON.stringify(body) }), validPasswordResetReceipt),
+  confirmPasswordReset: async (body) => requireContract(await api('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify(body) }), validVoidReceipt),
   /** @returns {Promise<import('./generated/profile').Profile>} */
-  profile: (options) => api('/profile', options),
-  updateProfile: (body, options) => api('/profile', { ...options, method: 'PATCH', body: JSON.stringify(body) }),
-  requestEmailVerification: (email, options) => api('/profile/email-verification/request', { ...options, method: 'POST', body: JSON.stringify({ email }) }),
-  confirmEmailVerification: (token, options) => api('/profile/email-verification/confirm', { ...options, method: 'POST', body: JSON.stringify({ token }) }),
-  changePassword: (body, options) => api('/profile/password', { ...options, method: 'POST', body: JSON.stringify(body) }),
-  deleteAccount: () => api('/profile/account', { method: 'DELETE' }),
+  profile: async (options) => requireContract(await api('/profile', options), validProfile, '个人资料响应格式不正确'),
+  updateProfile: async (body, options) => requireContract(await api('/profile', { ...options, method: 'PATCH', body: JSON.stringify(body) }), validProfile),
+  requestEmailVerification: async (email, options) => requireContract(await api('/profile/email-verification/request', { ...options, method: 'POST', body: JSON.stringify({ email }) }), validEmailReceipt),
+  confirmEmailVerification: async (token, options) => requireContract(await api('/profile/email-verification/confirm', { ...options, method: 'POST', body: JSON.stringify({ token }) }), validProfile),
+  changePassword: async (body, options) => requireContract(await api('/profile/password', { ...options, method: 'POST', body: JSON.stringify(body) }), validVoidReceipt),
+  deleteAccount: async () => requireContract(await api('/profile/account', { method: 'DELETE' }), value => matchesSchema(profileContract.$defs.AccountDeletionReceipt, value, profileContract.$defs)),
   uploadAvatar: (file, options) => {
     const form = new FormData()
     form.append('file', file)
-    return api('/profile/avatar', { ...options, method: 'POST', body: form })
+    return api('/profile/avatar', { ...options, method: 'POST', body: form }).then(value => requireContract(value, validProfile))
   },
   avatarUrl: () => `${API_BASE}/profile/avatar`,
   /** @returns {Promise<import('./generated/chat-session').ChatSessionList>} */
-  sessions: options => api('/sessions', options),
+  sessions: async options => requireContract(await api('/sessions', options), validSessions),
   /** @returns {Promise<import('./generated/chat-session').ChatSession>} */
-  createSession: (title = '新对话') => api('/sessions', { method: 'POST', body: JSON.stringify({ title }) }),
+  createSession: async (title = '新对话') => requireContract(await api('/sessions', { method: 'POST', body: JSON.stringify({ title }) }), value => matchesSchema(sessionContract.$defs.ChatSession, value, sessionContract.$defs)),
   /** @returns {Promise<import('./generated/chat-session').ChatHistory>} */
-  sessionMessages: (id) => api(`/sessions/${id}/messages`),
+  sessionMessages: async (id) => requireContract(await api(`/sessions/${id}/messages`), value => matchesSchema(sessionContract.$defs.ChatHistory, value, sessionContract.$defs)),
   /** @returns {Promise<import('./generated/chat-session').ChatSessionDeletionReceipt>} */
-  deleteSession: (id) => api(`/sessions/${id}`, { method: 'DELETE' }),
+  deleteSession: async (id) => requireContract(await api(`/sessions/${id}`, { method: 'DELETE' }), value => matchesSchema(sessionContract.$defs.ChatSessionDeletionReceipt, value, sessionContract.$defs)),
   /** @returns {Promise<import('./generated/chat-session').ChatSession>} */
-  renameSession: (id, title) => api(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
-  knowledgeBases: (options) => api('/knowledge/base/list', options),
-  createKnowledgeBase: (body) => api('/knowledge/base', { method: 'POST', body: JSON.stringify(body) }),
-  deleteKnowledgeBase: (id) => api(`/knowledge/base/${id}`, { method: 'DELETE' }),
-  documents: (kbId, options) => api(`/knowledge/base/${kbId}/documents`, options),
-  documentStatus: (id) => api(`/knowledge/document/${id}/status`),
-  deleteDocument: (id) => api(`/knowledge/document/${id}`, { method: 'DELETE' }),
-  reparseDocument: (id) => api(`/knowledge/document/${id}/reparse`, { method: 'POST' }),
-  repairDocumentIndex: (id) => api(`/knowledge/document/${id}/repair-index`, { method: 'POST' }),
-  documentVersions: (id, options) => api(`/knowledge/document/${id}/versions`, options),
-  restoreDocumentVersion: (id, version) => api(`/knowledge/document/${id}/versions/${version}/restore`, { method: 'POST' }),
+  renameSession: async (id, title) => requireContract(await api(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }), value => matchesSchema(sessionContract.$defs.ChatSession, value, sessionContract.$defs)),
+  knowledgeBases: async (options) => requireContract(await api('/knowledge/base/list', options), validBases),
+  createKnowledgeBase: async (body) => requireContract(await api('/knowledge/base', { method: 'POST', body: JSON.stringify(body) }), validKnowledgeBase),
+  deleteKnowledgeBase: async (id) => requireContract(await api(`/knowledge/base/${id}`, { method: 'DELETE' }), value => matchesSchema(knowledgeBaseContract.$defs.KnowledgeBaseDeletionReceipt, value, knowledgeBaseContract.$defs)),
+  documents: async (kbId, options) => requireContract(await api(`/knowledge/base/${kbId}/documents`, options), validKnowledgeDocumentList),
+  documentStatus: async (id) => requireContract(await api(`/knowledge/document/${id}/status`), validKnowledgeDocument),
+  deleteDocument: async (id) => requireContract(await api(`/knowledge/document/${id}`, { method: 'DELETE' }), validKnowledgeActionReceipt),
+  reparseDocument: async (id) => requireContract(await api(`/knowledge/document/${id}/reparse`, { method: 'POST' }), validKnowledgeActionReceipt),
+  repairDocumentIndex: async (id) => requireContract(await api(`/knowledge/document/${id}/repair-index`, { method: 'POST' }), validKnowledgeActionReceipt),
+  documentVersions: async (id, options) => requireContract(await api(`/knowledge/document/${id}/versions`, options), validKnowledgeDocumentVersions),
+  restoreDocumentVersion: async (id, version) => requireContract(await api(`/knowledge/document/${id}/versions/${version}/restore`, { method: 'POST' }), validKnowledgeDocument),
   replaceDocument: (id, file) => {
     const form = new FormData()
     form.append('file', file)
-    return api(`/knowledge/document/${id}/replace`, { method: 'POST', body: form })
+    return api(`/knowledge/document/${id}/replace`, { method: 'POST', body: form }).then(value => requireContract(value, validKnowledgeDocument))
   },
   uploadDocument: (kbId, file, { signal, requestId } = {}) => {
     const form = new FormData()
     form.append('kbId', kbId)
     form.append('file', file)
     if (requestId) form.append('requestId', requestId)
-    return api('/knowledge/document/upload', { method: 'POST', body: form, signal })
+    return api('/knowledge/document/upload', { method: 'POST', body: form, signal }).then(value => requireContract(value, validKnowledgeDocument))
   },
-  cancelUpload: (kbId, requestId) => api(`/knowledge/document/uploads/${encodeURIComponent(requestId)}/cancel?kbId=${encodeURIComponent(kbId)}`, { method: 'POST' }),
-  memory: () => api('/memory'),
-  pendingMemories: (options) => api('/memory/pending', options),
-  writeMemory: (body) => api('/memory/write', { method: 'POST', body: JSON.stringify(body) }),
-  confirmMemory: (body) => api('/memory/confirm', { method: 'POST', body: JSON.stringify(body) }),
+  cancelUpload: async (kbId, requestId) => requireContract(await api(`/knowledge/document/uploads/${encodeURIComponent(requestId)}/cancel?kbId=${encodeURIComponent(kbId)}`, { method: 'POST' }), validKnowledgeActionReceipt),
+  memory: async () => requireContract(await api('/memory'), validMemoryRead),
+  pendingMemories: async (options) => requireContract(await api('/memory/pending', options), validPendingMemoryList),
+  writeMemory: async (body) => requireContract(await api('/memory/write', { method: 'POST', body: JSON.stringify(body) }), validMemoryOperation),
+  confirmMemory: async (body) => requireContract(await api('/memory/confirm', { method: 'POST', body: JSON.stringify(body) }), validMemoryOperation),
   documentPreview: async (id, sha256) => {
     const preview = await api(`/workspace/documents/${id}/preview${sha256 ? `?sha256=${encodeURIComponent(sha256)}` : ''}`)
     if (!validDocumentPreview(preview, id, sha256)) throw new ApiError(t('文档预览格式无效，请重试或重新解析'), 200, { code: 'INVALID_DOCUMENT_PREVIEW' })
     return preview
   },
-  documentTags: (id) => api(`/workspace/documents/${id}/tags`),
-  setDocumentTags: (id, tags) => api(`/workspace/documents/${id}/tags`, { method: 'PUT', body: JSON.stringify(tags) }),
-  tasks: ({ signal } = {}) => api('/workspace/tasks', { signal }),
-  operations: ({ signal } = {}) => api('/workspace/operations?limit=200', { signal }),
-  cancelTask: (id, { signal } = {}) => api(`/workspace/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal }),
-  retryTask: (id, { signal } = {}) => api(`/workspace/tasks/${encodeURIComponent(id)}/retry`, { method: 'POST', signal }),
+  documentTags: async (id) => requireContract(await api(`/workspace/documents/${id}/tags`), validTags),
+  setDocumentTags: async (id, tags) => requireContract(await api(`/workspace/documents/${id}/tags`, { method: 'PUT', body: JSON.stringify(tags) }), validTags),
+  tasks: async ({ signal } = {}) => requireContract(await api('/workspace/tasks', { signal }), validTasks),
+  operations: async ({ signal } = {}) => requireContract(await api('/workspace/operations?limit=200', { signal }), validOperations),
+  cancelTask: async (id, { signal } = {}) => requireContract(await api(`/workspace/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal }), validTaskActionReceipt),
+  retryTask: async (id, { signal } = {}) => requireContract(await api(`/workspace/tasks/${encodeURIComponent(id)}/retry`, { method: 'POST', signal }), validTaskActionReceipt),
   retrievalDebug: (kbId, query, topK = 6, filters = {}) => {
     const params = new URLSearchParams({ kbId, query, topK })
     ;(filters.selected_document_ids || []).forEach(id => params.append('documentIds', id))
     ;(filters.tags || []).forEach(tag => params.append('tags', tag))
     if (filters.date_from) params.set('dateFrom', filters.date_from)
     if (filters.date_to) params.set('dateTo', filters.date_to)
-    return api(`/workspace/retrieval/debug?${params}`)
+    return api(`/workspace/retrieval/debug?${params}`).then(value => requireContract(value, validRetrievalDebug))
   },
-  plans: (options) => api('/workspace/plans', options),
-  metrics: () => api('/workspace/metrics'),
-  metricHistory: (days = 30) => api(`/workspace/metrics/history?days=${days}`),
-  createPlan: (body) => api('/workspace/plans', { method: 'POST', body: JSON.stringify(body) }),
-  reviews: (options) => api('/workspace/reviews', options),
-  reviewCard: (id, rating) => api(`/workspace/reviews/${id}`, { method: 'POST', body: JSON.stringify({ rating }) }),
-  quizzes: options => api('/workspace/quizzes', options),
-  generateQuiz: (body) => api('/workspace/quizzes/generate', { method: 'POST', body: JSON.stringify(body) }),
-  submitQuiz: (id, answers, requestId) => api(`/workspace/quizzes/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers, request_id: requestId }) }),
-  managedMemories: (options) => api('/workspace/memories', options),
-  updateManagedMemory: (id, body) => api(`/workspace/memories/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  deleteManagedMemory: (id) => api(`/workspace/memories/${id}`, { method: 'DELETE' }),
-  memoryVersions: (id, options) => api(`/workspace/memories/${id}/versions`, options),
-  restoreMemory: (id, version) => api(`/workspace/memories/${id}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
-  branches: () => api('/workspace/branches'),
-  healthConfig: (options) => api('/health/config', options),
-  checkProviders: () => api('/health/providers/check', { method: 'POST' }),
-  notifications: (options) => api('/notifications', options),
-  createBranch: (body) => api('/workspace/branches', { method: 'POST', body: JSON.stringify(body) }),
-  compareBranch: (id) => api(`/workspace/branches/${id}/compare`),
-  importData: (body) => api('/workspace/import', { method: 'POST', body: JSON.stringify(body) }),
+  plans: async (options) => requireContract(await api('/workspace/plans', options), validPlans),
+  metrics: async () => requireContract(await api('/workspace/metrics'), validMetrics),
+  metricHistory: async (days = 30) => requireContract(await api(`/workspace/metrics/history?days=${days}`), validMetricHistory),
+  analytics: async (days, options) => {
+    const result = await api(`/analytics?days=${encodeURIComponent(days)}`, options)
+    if (!validAnalyticsSummary(result, days)) throw new ApiError(t('学习分析响应异常，请重试。'), 200, { code: 'INVALID_ANALYTICS_RESPONSE' })
+    return result
+  },
+  saveAnalyticsFeedback: async (body, options) => {
+    if (!validFeedbackRequest(body)) throw new ApiError(t('学习反馈请求格式无效。'), 0, { code: 'INVALID_ANALYTICS_REQUEST' })
+    const receipt = await api('/analytics/feedback', { ...options, method: 'PUT', body: JSON.stringify(body) })
+    if (!validFeedbackReceipt(receipt, 'saved')) throw new ApiError(t('反馈操作回执异常，请刷新核实后重试。'), 200, { code: 'INVALID_ANALYTICS_RECEIPT' })
+    return receipt
+  },
+  deleteAnalyticsFeedback: async (id, options) => {
+    const receipt = await api(`/analytics/feedback/${encodeURIComponent(id)}`, { ...options, method: 'DELETE' })
+    if (!validFeedbackReceipt(receipt, 'deleted')) throw new ApiError(t('反馈操作回执异常，请刷新核实后重试。'), 200, { code: 'INVALID_ANALYTICS_RECEIPT' })
+    return receipt
+  },
+  privacyPolicy: async (options) => requireContract(await api('/privacy', options), validPrivacyPolicy),
+  savePrivacyPolicy: async (body, options) => {
+    if (!validPrivacyPolicyRequest(body)) throw new ApiError(t('隐私策略请求格式无效。'), 0, { code: 'INVALID_PRIVACY_REQUEST' })
+    return requireContract(await api('/privacy', { ...options, method: 'PUT', body: JSON.stringify(body) }), validPrivacyPolicy)
+  },
+  deleteTraces: async (confirmation, options) => requireContract(
+    await api(`/privacy/traces?confirmation=${encodeURIComponent(confirmation)}`, { ...options, method: 'DELETE' }),
+    validTraceDeletionReceipt,
+  ),
+  adminAudit: async (token, options = {}) => requireContract(await api('/admin/audit', {
+    ...options, headers: { ...options.headers, 'X-Admin-Token': token },
+  }), validAuditLogList, '运维响应格式不正确，请重试。'),
+  adminOperations: async (token, options = {}) => requireContract(await api('/admin/operations', {
+    ...options, headers: { ...options.headers, 'X-Admin-Token': token },
+  }), validOperationsSnapshot, '运维响应格式不正确，请重试。'),
+  checkInfrastructure: async (component, token, options = {}) => requireContract(await api(`/admin/operations/check/${encodeURIComponent(component)}`, {
+    ...options, method: 'POST', headers: { ...options.headers, 'X-Admin-Token': token },
+  }), validInfrastructureDiagnostic, '诊断响应格式不正确，请重试。'),
+  recoveryDrillHistory: async (token, options = {}) => requireContract(await api('/admin/recovery', {
+    ...options, headers: { ...options.headers, 'X-Admin-Token': token },
+  }), validRecoveryDrillHistory, '恢复演练响应格式不正确，请重试。'),
+  recoveryDrillEvidence: async (id, token, options = {}) => requireContract(await api(`/admin/recovery/${encodeURIComponent(id)}`, {
+    ...options, headers: { ...options.headers, 'X-Admin-Token': token },
+  }), value => validRecoveryDrillEvidence(value) && value.run.id === Number(id), '恢复演练响应格式不正确，请重试。'),
+  submitRecoveryDrill: async (confirmation, token, options = {}) => requireContract(await api('/admin/recovery', {
+    ...options, method: 'POST', headers: { ...options.headers, 'X-Admin-Token': token }, body: JSON.stringify({ confirmation }),
+  }), validAcceptedReceipt, '恢复演练响应格式不正确，请重试。'),
+  siteRecoveryHistory: async (token, options = {}) => requireContract(await api('/admin/recovery/site', {
+    ...options, headers: { ...options.headers, 'X-Admin-Token': token },
+  }), validSiteRecoveryHistory, '整站恢复响应格式不正确，请重试。'),
+  previewSiteRecovery: async (body, token, options = {}) => requireContract(await api('/admin/recovery/site/preview', {
+    ...options, method: 'POST', headers: { ...options.headers, 'X-Admin-Token': token }, body: JSON.stringify(body),
+  }), value => validSiteRecoveryPreview(value) && value.name === body.archive, '整站恢复响应格式不正确，请重试。'),
+  submitSiteRecovery: async (body, token, options = {}) => requireContract(await api('/admin/recovery/site/jobs', {
+    ...options, method: 'POST', headers: { ...options.headers, 'X-Admin-Token': token }, body: JSON.stringify(body),
+  }), value => validSiteRecoveryJob(value) && value.action === body.action
+    && (body.action !== 'restore' || value.archive === body.archive), '整站恢复响应格式不正确，请重试。'),
+  createPlan: async (body) => requireContract(await api('/workspace/plans', { method: 'POST', body: JSON.stringify(body) }), validPlan),
+  reviews: async (options) => requireContract(await api('/workspace/reviews', options), validReviews),
+  reviewCard: async (id, rating) => requireContract(await api(`/workspace/reviews/${id}`, { method: 'POST', body: JSON.stringify({ rating }) }), validReview),
+  quizzes: async options => requireContract(await api('/workspace/quizzes', options), validQuizzes),
+  generateQuiz: async (body) => requireContract(await api('/workspace/quizzes/generate', { method: 'POST', body: JSON.stringify(body) }), validQuiz),
+  submitQuiz: async (id, answers, requestId) => requireContract(await api(`/workspace/quizzes/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers, request_id: requestId }) }), validSubmissionTransport, '测验提交回执无法确认，请重试确认提交。'),
+  managedMemories: async (options) => requireContract(await api('/workspace/memories', options), validManagedMemoryList),
+  updateManagedMemory: async (id, body) => requireContract(await api(`/workspace/memories/${id}`, { method: 'PATCH', body: JSON.stringify(body) }), validManagedMemoryMutation),
+  deleteManagedMemory: async (id) => requireContract(await api(`/workspace/memories/${id}`, { method: 'DELETE' }), validManagedMemoryMutation),
+  memoryVersions: async (id, options) => requireContract(await api(`/workspace/memories/${id}/versions`, options), validMemoryVersions),
+  restoreMemory: async (id, version) => requireContract(await api(`/workspace/memories/${id}/restore`, { method: 'POST', body: JSON.stringify({ version }) }), validMemoryRestore),
+  branches: async () => requireContract(await api('/workspace/branches'), validBranchList),
+  healthConfig: async (options) => requireContract(await api('/health/config', options), validHealth),
+  checkProviders: async () => requireContract(await api('/health/providers/check', { method: 'POST' }), validProviders),
+  notifications: async (options) => requireContract(await api('/notifications', options), validNotificationList),
+  createBranch: async (body) => requireContract(await api('/workspace/branches', { method: 'POST', body: JSON.stringify(body) }), validBranch),
+  compareBranch: async (id) => requireContract(await api(`/workspace/branches/${id}/compare`), validBranchComparison),
+  importData: async (body) => requireContract(await api('/workspace/import', { method: 'POST', body: JSON.stringify(body) }), validArchiveReceipt),
   previewArchive: (file, scope = 'all', options = {}) => {
     const form = new FormData()
     form.append('archive', file)
     form.append('scope', scope)
-    return api('/workspace/import/archive/preview', { method: 'POST', body: form, signal: options.signal })
+    return api('/workspace/import/archive/preview', { method: 'POST', body: form, signal: options.signal }).then(value => requireContract(value, validArchivePreview))
   },
   importArchive: (file, scope = 'all', sha256, options = {}) => {
     const form = new FormData()
     form.append('archive', file)
     form.append('scope', scope)
     if (sha256) form.append('sha256', sha256)
-    return api('/workspace/import/archive', { method: 'POST', body: form, signal: options.signal })
+    return api('/workspace/import/archive', { method: 'POST', body: form, signal: options.signal }).then(value => requireContract(value, validArchiveImportReceipt))
   },
 }
 
@@ -306,8 +427,17 @@ export function openNotificationStream(onEvent, options = {}) {
     source = new EventSourceClass(`${API_BASE}/notifications/stream`, { withCredentials: true })
     source.onopen = () => { reconnectAttempt = 0 }
     source.addEventListener('task', (event) => {
-      reconnectAttempt = 0
-      try { onEvent(JSON.parse(event.data)) } catch { /* ignore malformed server events */ }
+      try {
+        const data = JSON.parse(event.data)
+        if (!validNotificationEvent(data)) return
+        reconnectAttempt = 0
+        onEvent(data)
+      } catch { /* ignore malformed server events */ }
+    })
+    source.addEventListener('ready', (event) => {
+      try {
+        validNotificationReadyEvent(JSON.parse(event.data))
+      } catch { /* the connection handshake has no application callback */ }
     })
     source.onerror = () => {
       source?.close()

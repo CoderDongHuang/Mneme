@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../../api/client'
-import { validAnalyticsSummary, validFeedbackReceipt } from './analyticsValidation'
+import { endpoints } from '../../api/client'
 
 export default function useAnalyticsData(days) {
   const [revision, setRevision] = useState(0)
@@ -16,11 +15,7 @@ export default function useAnalyticsData(days) {
   useEffect(() => {
     const controller = new AbortController()
     let current = true
-    api(`/analytics?days=${days}`, { signal: controller.signal })
-      .then(result => {
-        if (!validAnalyticsSummary(result, days)) throw new Error('学习分析响应异常，请重试。')
-        return result
-      })
+    endpoints.analytics(days, { signal: controller.signal })
       .then(data => { if (current) setRead({ days, revision, data, error: '' }) })
       .catch(error => {
         if (current) setRead(old => ({ days, revision, data: old.days === days ? old.data : null, error: error.message || '学习分析加载失败，请重试。' }))
@@ -34,15 +29,12 @@ export default function useAnalyticsData(days) {
   const data = read.days === days ? read.data : null
   const error = settled ? read.error : ''
   const fresh = settled && !!data && !error
-  async function mutate(path, options, expectedStatus, notice) {
+  async function mutate(operation, notice) {
     if (writing.current || !fresh) return
     writing.current = true
     setWrite({ busy: true, error: '', notice: '' })
     try {
-      const receipt = await api(path, options)
-      if (!validFeedbackReceipt(receipt, expectedStatus)) {
-        throw new Error('反馈操作回执异常，请刷新核实后重试。')
-      }
+      await operation()
       if (alive.current) {
         setWrite({ busy: false, error: '', notice })
         refresh()

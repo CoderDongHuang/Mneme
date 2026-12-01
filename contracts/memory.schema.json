@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "$defs": {
+    "MemoryReadResult": {
+      "type": "object",
+      "required": ["user_id", "preferences", "weak_points", "progress"],
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1 },
+        "preferences": { "type": "array", "items": { "type": "object" } },
+        "weak_points": { "type": "array", "items": { "type": "object" } },
+        "progress": { "anyOf": [{ "type": "object" }, { "type": "null" }] }
+      }
+    },
+    "MemoryOperationResult": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "minLength": 1 },
+        "action": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "message": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "PendingMemory": {
+      "type": "object",
+      "required": ["memoryId", "content"],
+      "properties": {
+        "id": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "memoryId": { "type": "string", "minLength": 1 },
+        "userId": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "sessionId": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "sourceMessageId": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "content": { "type": "string", "minLength": 1 },
+        "topic": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "confidence": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "status": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "resolvedAt": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "createdAt": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "updatedAt": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "PendingMemoryList": { "type": "array", "items": { "$ref": "#/$defs/PendingMemory" } },
+    "ManagedMemory": {
+      "type": "object",
+      "required": ["id", "content"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "content": { "type": "string", "minLength": 1 },
+        "user_id": { "anyOf": [{ "type": "string" }, { "type": "integer", "minimum": 1 }] },
+        "category": { "type": "string" },
+        "topic": { "type": "string" },
+        "status": { "type": "string" },
+        "confirmed": { "anyOf": [{ "type": "boolean" }, { "type": "integer", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "frozen": { "anyOf": [{ "type": "boolean" }, { "type": "integer", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "confidence": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "tags": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }, { "type": "null" }] },
+        "source_session_id": { "anyOf": [{ "type": "string" }, { "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "created_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "updated_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "ManagedMemoryList": {
+      "type": "object",
+      "required": ["memories"],
+      "properties": { "memories": { "type": "array", "items": { "$ref": "#/$defs/ManagedMemory" } } }
+    },
+    "ManagedMemoryMutation": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "minLength": 1 },
+        "id": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "memory": { "anyOf": [{ "$ref": "#/$defs/ManagedMemory" }, { "type": "null" }] },
+        "version": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "versions": { "anyOf": [{ "type": "array", "items": { "type": "object" } }, { "type": "null" }] }
+      }
+    },
+    "MemoryRestoreReceipt": {
+      "anyOf": [
+        { "$ref": "#/$defs/ManagedMemoryMutation" },
+        { "type": "object", "required": ["restored"], "properties": { "restored": { "type": "boolean" } } }
+      ]
+    },
+    "MemoryVersions": {
+      "type": "object",
+      "required": ["memory_id", "versions"],
+      "properties": {
+        "memory_id": { "type": "string", "minLength": 1 },
+        "versions": { "type": "array", "items": { "$ref": "#/$defs/MemoryVersion" } }
+      }
+    },
+    "MemoryVersion": {
+      "type": "object",
+      "required": ["version", "content"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "content": { "type": "string", "minLength": 1 },
+        "reason": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "action": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    }
+  }
+}

@@ -25,6 +25,12 @@ import { useAuth } from "../state/AuthContext";
 import "../styles/knowledge.css";
 import '../styles/reference-knowledge.css'
 const empty = [];
+const isUncertainMutationError = error => error?.uncertain
+  || error?.payload?.code === 'INVALID_API_RESPONSE'
+  || error?.status === 0
+  || error?.status >= 500
+  || error?.status === 408
+  || error?.status === 429;
 
 export default function KnowledgePage() {
   const { session } = useAuth();
@@ -101,7 +107,7 @@ function KnowledgeView({ session }) {
       setForm({ name: "", description: "" });
       setDialogOpen(false);
     } catch (requestError) {
-      if (requestError?.uncertain || requestError?.status === 0 || requestError?.status >= 500 || requestError?.status === 408 || requestError?.status === 429) {
+      if (isUncertainMutationError(requestError)) {
         setBaseMutation({ kind: 'create', state: 'needs-verification', draft: { ...form } });
         setError(t('创建结果尚未确认，请先核对资料库。'));
       } else setError(requestError.message);
@@ -132,7 +138,7 @@ function KnowledgeView({ session }) {
       setKnowledgeBases(remaining);
       if (activeKbRef.current === id) selectKb(remaining[0]?.id || null);
     } catch (requestError) {
-      if (requestError?.uncertain || requestError?.status === 0 || requestError?.status >= 500 || requestError?.status === 408 || requestError?.status === 429) {
+      if (isUncertainMutationError(requestError)) {
         setBaseMutation({ kind: 'delete', state: 'needs-verification', id, name: activeKb?.name });
         setError(t('删除结果尚未确认，请先核对删除结果。'));
       } else setError(requestError.message);

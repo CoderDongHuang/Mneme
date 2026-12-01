@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    names = ("gateway-result", "chat-session", "knowledge-base", "profile", "preferences", "settings-model", "review", "quiz", "task-center", "analytics")
+    names = ("gateway-result", "chat-session", "knowledge-base", "profile", "preferences", "settings-model", "review", "quiz", "task-center", "analytics", "memory", "rest-aux")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--only", choices=names)

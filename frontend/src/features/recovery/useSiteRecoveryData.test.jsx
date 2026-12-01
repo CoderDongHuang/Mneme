@@ -2,7 +2,11 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { api } from '../../api/client'
 import { useSiteRecoveryData } from './useSiteRecoveryData'
-vi.mock('../../api/client', () => ({ api: vi.fn() }))
+vi.mock('../../api/client', () => ({ api: vi.fn(), endpoints: {
+  siteRecoveryHistory: (token, options) => api('/admin/recovery/site', { ...options, headers: { 'X-Admin-Token': token } }),
+  previewSiteRecovery: (body, token, options) => api('/admin/recovery/site/preview', { ...options, method: 'POST', headers: { 'X-Admin-Token': token }, body: JSON.stringify(body) }),
+  submitSiteRecovery: (body, token, options) => api('/admin/recovery/site/jobs', { ...options, method: 'POST', headers: { 'X-Admin-Token': token }, body: JSON.stringify(body) }),
+} }))
 beforeEach(() => vi.clearAllMocks())
 const empty = { jobs: [], archives: [] }
 const archives = [{ name: 'a.tar.gz', bytes: 100 }, { name: 'b.tar.gz', bytes: 200 }]

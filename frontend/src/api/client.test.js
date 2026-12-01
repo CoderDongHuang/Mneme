@@ -29,10 +29,21 @@ describe('api client', () => {
     await expect(endpoints.documentPreview(7)).rejects.toMatchObject({ message: '文档预览格式无效，请重试或重新解析' })
   })
   it('passes cancellation to personal preview and import without changing multipart contract', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ code: 200, data: {} }) }))
+    const preview = {
+      sha256: 'a'.repeat(64), bytes: 3, version: 2, created_at: '2026-11-30T10:00:00Z', encrypted: false,
+      compatible: true, scope: 'knowledge', counts: { documents: 1 }, missing_files: 0,
+      same_name_libraries: [], mode: 'additive', overwritten: 0,
+    }
+    const receipt = {
+      status: 'imported', workspace: { status: 'imported', version: 2, counts: { documents: 1 } },
+      original_files: 'restored', documents: { restored: 1, skipped: 0 }, message: 'done',
+    }
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ code: 200, data: preview }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ code: 200, data: receipt }) }))
     const controller = new AbortController(), file = new File(['zip'], 'archive.zip')
-    await endpoints.previewArchive(file, 'knowledge', { signal: controller.signal })
-    await endpoints.importArchive(file, 'knowledge', 'a'.repeat(64), { signal: controller.signal })
+    await expect(endpoints.previewArchive(file, 'knowledge', { signal: controller.signal })).resolves.toEqual(preview)
+    await expect(endpoints.importArchive(file, 'knowledge', 'a'.repeat(64), { signal: controller.signal })).resolves.toEqual(receipt)
     for (const [, options] of fetch.mock.calls) {
       expect(options.signal).toBe(controller.signal)
       expect(options.body.get('archive')).toBe(file)
@@ -40,6 +51,17 @@ describe('api client', () => {
       expect(options.headers['Content-Type']).toBeUndefined()
     }
     expect(fetch.mock.calls[1][1].body.get('sha256')).toBe('a'.repeat(64))
+  })
+  it.each([
+    ['/api/v1/workspace/import/archive/preview', endpoints.previewArchive, ['knowledge']],
+    ['/api/v1/workspace/import/archive', endpoints.importArchive, ['knowledge', 'a'.repeat(64)]],
+  ])('rejects an invalid HTTP 200 archive receipt from %s', async (path, endpoint, args) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ code: 200, data: {} }),
+    }))
+    await expect(endpoint(new File(['zip'], 'archive.zip'), ...args)).rejects.toMatchObject({
+      status: 200, payload: { code: 'INVALID_API_RESPONSE' },
+    })
   })
   it('never starts a download after an aborted body read, even if fetch ignores cancellation', async () => {
     const controller = new AbortController(), click = vi.spyOn(HTMLAnchorElement.prototype, 'click')
@@ -54,7 +76,10 @@ describe('api client', () => {
   })
   it('passes an independent abort signal and receipt id with multipart uploads', async () => {
     const controller = new AbortController()
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ code: 200, data: { id: 7 } }) }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      code: 200,
+      data: { id: 7, kbId: 3, fileName: 'sample.txt', status: 'queued' },
+    }) }))
     const file = new File(['sample'], 'sample.txt')
     await endpoints.uploadDocument(3, file, { signal: controller.signal, requestId: 'test-request' })
     const [url, options] = fetch.mock.calls[0]
@@ -73,6 +98,124 @@ describe('api client', () => {
     expect(fetch).toHaveBeenCalledWith('/api/v1/example', expect.objectContaining({
       headers: expect.objectContaining({ traceparent: expect.stringMatching(/^00-/) }),
     }))
+  })
+
+  it.each([
+    ['analytics', () => endpoints.analytics(30)],
+    ['analytics feedback save', () => endpoints.saveAnalyticsFeedback({ message_id: 7, outcome: 'helpful', citation_rating: 'correct', reason: 'none', note: '' })],
+    ['analytics feedback delete', () => endpoints.deleteAnalyticsFeedback(7)],
+    ['privacy policy', () => endpoints.privacyPolicy()],
+    ['privacy policy save', () => endpoints.savePrivacyPolicy({ cloud_allowed: false, trace_days: 7 })],
+    ['trace deletion', () => endpoints.deleteTraces('DELETE TRACES')],
+    ['audit log', () => endpoints.adminAudit('admin-token')],
+    ['operations snapshot', () => endpoints.adminOperations('admin-token')],
+    ['infrastructure diagnostic', () => endpoints.checkInfrastructure('mysql', 'admin-token')],
+    ['recovery drill history', () => endpoints.recoveryDrillHistory('admin-token')],
+    ['recovery drill evidence', () => endpoints.recoveryDrillEvidence(9, 'admin-token')],
+    ['recovery drill submission', () => endpoints.submitRecoveryDrill('ISOLATED DRILL', 'admin-token')],
+    ['site recovery history', () => endpoints.siteRecoveryHistory('admin-token')],
+    ['site recovery preview', () => endpoints.previewSiteRecovery({ archive: 'backup.tar.gz' }, 'admin-token')],
+    ['site recovery submission', () => endpoints.submitSiteRecovery({ action: 'backup' }, 'admin-token')],
+  ])('rejects malformed HTTP 200 data for %s', async (_name, request) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ code: 200, data: {} }),
+    }))
+    await expect(request()).rejects.toMatchObject({ status: 200 })
+    if (fetch.mock.calls[0][0].includes('/admin/')) {
+      expect(fetch.mock.calls[0][1].headers['X-Admin-Token']).toBe('admin-token')
+    }
+  })
+
+  it('validates review, quiz, and task payloads at the API boundary', async () => {
+    const payload = data => ({ ok: true, status: 200, json: async () => ({ code: 200, data }) })
+    const validReview = { id: 1, prompt: 'Prompt', answer: 'Answer', due_at: '2026-11-30T00:00:00Z', review_count: 0 }
+    const validPlan = { id: 2, title: 'Plan', goal: 'Goal' }
+    const validQuiz = { id: 3, title: 'Quiz', questions_json: '[]' }
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([validPlan])))
+    await expect(endpoints.plans()).resolves.toEqual([validPlan])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ ...validPlan, id: 0 })))
+    await expect(endpoints.createPlan({ title: 'Plan', goal: 'Goal' })).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([validReview])))
+    await expect(endpoints.reviews()).resolves.toEqual([validReview])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ ...validReview, due_at: 'invalid' }])))
+    await expect(endpoints.reviews()).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([validQuiz])))
+    await expect(endpoints.quizzes()).resolves.toEqual([validQuiz])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ ...validQuiz, questions_json: '{' }])))
+    await expect(endpoints.quizzes()).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+  })
+
+  it('validates quiz draft, attempt, report, and submission responses', async () => {
+    const payload = data => ({ ok: true, status: 200, json: async () => ({ code: 200, data }) })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ answers_json: '["answer"]', current_question: 1 })))
+    await expect(endpoints.quizDraft(3)).resolves.toMatchObject({ current_question: 1 })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ answers_json: '[]', current_question: -1 })))
+    await expect(endpoints.quizDraft(3)).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ answers_json: '[{}]', current_question: 0 })))
+    await expect(endpoints.saveQuizDraft(3, { answers: ['answer'], current_question: 0 }))
+      .rejects.toMatchObject({ message: '草稿保存回执无法确认，请重试保存', payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ id: 4, answers_json: '[]', score: 80, feedback_json: '[]', created_at: '2026-11-30T00:00:00Z' }])))
+    await expect(endpoints.quizAttempts(3)).resolves.toHaveLength(1)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ id: 4, answers_json: '[]', score: 120, feedback_json: '[]', created_at: '2026-11-30T00:00:00Z' }])))
+    await expect(endpoints.quizAttempts(3)).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ status: 'recorded' })))
+    await expect(endpoints.reportQuestion(3, { question: 0, reason: 'unclear' })).resolves.toEqual({ status: 'recorded' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ status: 'failed' })))
+    await expect(endpoints.reportQuestion(3, { question: 0, reason: 'unclear' })).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ score: 80, feedback: [] })))
+    await expect(endpoints.submitQuiz(3, [], 'request-123')).resolves.toEqual({ score: 80, feedback: [] })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ score: 101, feedback: [] })))
+    await expect(endpoints.submitQuiz(3, [], 'request-123')).rejects.toMatchObject({
+      message: '测验提交回执无法确认，请重试确认提交。', payload: { code: 'INVALID_API_RESPONSE' },
+    })
+  })
+
+  it('validates task lists, operation history, and action receipts', async () => {
+    const payload = data => ({ ok: true, status: 200, json: async () => ({ code: 200, data }) })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ task_id: 'task-1', task_type: 'parse', status: 'queued' }])))
+    await expect(endpoints.tasks()).resolves.toHaveLength(1)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ task_id: '', task_type: 'parse', status: 'queued' }])))
+    await expect(endpoints.tasks()).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ operation_id: 'operation-1', step: 'parse', status: 'running' }])))
+    await expect(endpoints.operations()).resolves.toHaveLength(1)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ task_id: 'task-1', status: 'invalid' })))
+    await expect(endpoints.cancelTask('task-1')).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+  })
+
+  it('validates concrete workspace metrics, branches, and retrieval responses', async () => {
+    const payload = data => ({ ok: true, status: 200, json: async () => ({ code: 200, data }) })
+    const metrics = {
+      plans: { total: 1, completed: 1, completion_rate: 1 },
+      reviews: { total: 1, reviewed: 1, due: 0, average_interval_days: 2 },
+      quizzes: { total: 1, attempts: 1, average_score: 90 },
+      mistakes: { cards_created: 0, conversion_rate_proxy: 0, pending_weak_points: 0 },
+      learning_effect: { observations: 0, signal: 'observed_outcome', status: 'insufficient_data' },
+      history: [],
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload(metrics)))
+    await expect(endpoints.metrics()).resolves.toEqual(metrics)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ ...metrics, history: [{ snapshot_date: '2026-11-30', review_due: -1 }] })))
+    await expect(endpoints.metrics()).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    const branch = { id: 3, source_session_id: 8, branch_session_id: 9, label: 'Alternative' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([branch])))
+    await expect(endpoints.branches()).resolves.toEqual([branch])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload([{ ...branch, source_session_id: 0 }])))
+    await expect(endpoints.branches()).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
+
+    const retrieval = { query: 'learning', chunks: [{ content: 'evidence', metadata: {}, score: 0.8 }] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload(retrieval)))
+    await expect(endpoints.retrievalDebug(3, 'learning')).resolves.toEqual(retrieval)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(payload({ ...retrieval, chunks: [{ ...retrieval.chunks[0], score: '0.8' }] })))
+    await expect(endpoints.retrievalDebug(3, 'learning')).rejects.toMatchObject({ payload: { code: 'INVALID_API_RESPONSE' } })
   })
 
   it.each(resultCases)('validates the shared REST case: $id', async ({ data, valid }) => {
@@ -279,8 +422,11 @@ describe('api client', () => {
     expect(sources).toHaveLength(1)
     vi.advanceTimersByTime(1)
     expect(sources).toHaveLength(2)
+    const notification = { id: 1, event_type: 'task', severity: 'info', task_id: 'task_1', status: 'completed' }
+    sources[1].listeners.task({ data: JSON.stringify(notification) })
+    expect(onEvent).toHaveBeenLastCalledWith(notification)
     sources[1].listeners.task({ data: '{"task_id":7}' })
-    expect(onEvent).toHaveBeenLastCalledWith({ task_id: 7 })
+    expect(onEvent).toHaveBeenCalledTimes(2)
     sources[1].onerror()
     controller.close()
     vi.runAllTimers()

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../../api/client'
+import { endpoints } from '../../api/client'
 import { t, useI18n } from '../../i18n'
 import { useDateFormatter } from '../../hooks/useDateFormatter'
 
@@ -16,10 +16,6 @@ const codes = {
   VERIFIED_EMAIL_REQUIRED: '请先验证当前管理员的邮箱', RATE_LIMITED: '请等待一分钟后再次发送',
   SMTP_ACCEPTED: 'SMTP 已接收，请在自己的邮箱确认收信', INVALID_DIAGNOSTIC_RESPONSE: '诊断响应格式不正确',
 }
-const valid = value => value && ['present', 'missing'].includes(value.configuration)
-  && ['connection', 'operation', 'cleanup'].every(key => Object.hasOwn(stages, value[key]))
-  && Object.hasOwn(codes, value.code) && typeof value.checked_at === 'string'
-
 export default function InfrastructureDiagnostics({ token }) {
   useI18n()
   const dates = useDateFormatter()
@@ -37,10 +33,7 @@ export default function InfrastructureDiagnostics({ token }) {
     // A new action replaces previous success; an unknown outcome is never replayed.
     setResults(old => ({ ...old, [component]: { busy: true } }))
     try {
-      const data = await api(`/admin/operations/check/${component}`, {
-        method: 'POST', signal: controller.signal, headers: { 'X-Admin-Token': token },
-      })
-      if (!valid(data)) throw new Error('invalid response')
+      const data = await endpoints.checkInfrastructure(component, token, { signal: controller.signal })
       if (!controller.signal.aborted) setResults(old => ({ ...old, [component]: { data } }))
     } catch {
       if (!controller.signal.aborted) setResults(old => ({ ...old, [component]: { error: true } }))
