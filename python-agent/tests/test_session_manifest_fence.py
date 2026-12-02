@@ -1,5 +1,6 @@
 """Persisted metadata races, atomic failure and post-deletion writes."""
 import json
+from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -9,6 +10,19 @@ import pytest
 from app.knowledge.generations import generation_store, StaleGeneration
 from app.memory.session_store import SessionStore
 from app.memory.session_scope import tombstone_session
+from app.core.config import settings
+
+
+def test_count_receipt_capacity_preserves_existing_replays_and_manifest(tmp_path, monkeypatch):
+    store = SessionStore(str(tmp_path))
+    monkeypatch.setattr("app.memory.session_store.settings", SimpleNamespace(**(vars(settings) | {"session_delivery_max_receipts": 1})))
+    store.register_session("user", "session", delivery_id="first")
+    before = Path(store._get_file_path("user")).read_bytes()
+    with pytest.raises(ValueError, match="计数回执容量"):
+        store.increment_message_count("user", "session", delivery_id="next")
+    assert Path(store._get_file_path("user")).read_bytes() == before
+    SessionStore(str(tmp_path)).register_session("user", "session", delivery_id="first")
+    assert Path(store._get_file_path("user")).read_bytes() == before
 
 
 def test_two_instances_do_not_lose_concurrent_sessions_or_counts(tmp_path):

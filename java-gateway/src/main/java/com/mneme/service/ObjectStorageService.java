@@ -23,11 +23,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 @Service
-public class ObjectStorageService {
+public class ObjectStorageService implements AutoCloseable {
     private final String backend;
     private final Path root;
     private final Path cacheRoot;
     private final String bucket;
+    private final String endpoint;
     private final MinioClient minio;
     private final MinioClient diagnosticMinio;
 
@@ -50,6 +51,7 @@ public class ObjectStorageService {
         this.root = Path.of(fileStoragePath).toAbsolutePath().normalize();
         this.cacheRoot = root.resolve(".object-cache").normalize();
         this.bucket = bucket;
+        this.endpoint = endpoint.replaceAll("/+$", "");
         if ("s3".equals(this.backend)) {
             if (endpoint.isBlank() || accessKey.isBlank() || secretKey.isBlank()) {
                 throw new IllegalStateException("S3 对象存储需要 endpoint、access key 和 secret key");
@@ -58,7 +60,7 @@ public class ObjectStorageService {
             this.diagnosticMinio = MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey)
                 .httpClient(new okhttp3.OkHttpClient.Builder().connectTimeout(java.time.Duration.ofSeconds(3))
                     .readTimeout(java.time.Duration.ofSeconds(5)).writeTimeout(java.time.Duration.ofSeconds(5))
-                    .callTimeout(java.time.Duration.ofSeconds(8)).build()).build();
+                    .callTimeout(java.time.Duration.ofSeconds(8)).build(), true).build();
             if (initializeBucket) ensureBucket();
         } else if ("local".equals(this.backend)) {
             this.minio = null;
@@ -140,7 +142,100 @@ public class ObjectStorageService {
 
     public String backend() { return backend; }
 
-    public record RetentionObject(String location, long modifiedMillis, long bytes, boolean cache) {}
+    @Override public void close() throws Exception {
+        try {
+            if (minio != null) minio.close();
+        } finally {
+            if (diagnosticMinio != null) diagnosticMinio.close();
+        }
+    }
+
+    public record RetentionObject(String location, long modifiedMillis, long bytes, boolean cache, String etag) {}
+
+    public String recoveryTarget() {
+        return backend + "|" + root + "|" + (minio == null ? "" : endpoint + "|" + bucket);
+    }
+
+    /** Read authoritative bytes without creating a derived cache. */
+    public InputStream openOriginal(String location) throws Exception {
+        requireManagedOriginal(location);
+        if (location.startsWith("s3://")) {
+            return minio.getObject(GetObjectArgs.builder().bucket(bucket).object(objectKey(location)).build());
+        }
+        return Files.newInputStream(checkedLocal(location, true));
+    }
+
+    public void requireManagedOriginal(String location) {
+        String relative;
+        if (location.startsWith("s3://")) {
+            if (minio == null) throw new IllegalArgumentException("remote_backend_required");
+            String key = objectKey(location);
+            if (!key.startsWith("users/")) throw new IllegalArgumentException("invalid_original");
+            relative = key.substring(6).replaceFirst("/knowledge/", "/");
+        } else {
+            relative = root.relativize(checkedLocal(location, false)).toString().replace('\\', '/');
+        }
+        if (!knownDocumentObject(relative)) throw new IllegalArgumentException("invalid_original");
+    }
+
+    public boolean originalExists(String location) throws Exception {
+        requireManagedOriginal(location);
+        if (!location.startsWith("s3://")) return Files.exists(checkedLocal(location, false));
+        try {
+            minio.statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey(location)).build());
+            return true;
+        } catch (ErrorResponseException error) {
+            if (!"NoSuchKey".equals(error.errorResponse().code())) throw error;
+            return false;
+        }
+    }
+
+    /** Offline, missing-only restore. Existing objects must pass the caller's digest check. */
+    public void restoreOriginal(String location, Path source) throws Exception {
+        if (originalExists(location)) throw new IllegalStateException("restore_target_changed");
+        if (location.startsWith("s3://")) {
+            try (var input = Files.newInputStream(source)) {
+                minio.putObject(PutObjectArgs.builder().bucket(bucket).object(objectKey(location))
+                    .stream(input, Files.size(source), -1).build());
+            }
+            Files.deleteIfExists(cachedPath(location));
+        } else {
+            Path target = checkedLocal(location, false);
+            Files.createDirectories(target.getParent());
+            Path temporary = Files.createTempFile(target.getParent(), ".restore-", ".tmp");
+            try {
+                Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temporary, target); // No replacement of a newly appearing original.
+            } finally { Files.deleteIfExists(temporary); }
+        }
+    }
+
+    public void verifyRetentionObject(RetentionObject item) throws Exception {
+        long modified, bytes;
+        if (item.location().startsWith("s3://")) {
+            var current = minio.statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey(item.location())).build());
+            modified = current.lastModified().toInstant().toEpochMilli();
+            bytes = current.size();
+            // S3 LIST retains subsecond timestamps, while HEAD uses HTTP-date
+            // seconds. ETag also detects a same-size overwrite within that second.
+            if (!java.util.Objects.equals(current.etag(), item.etag()))
+                throw new IllegalStateException("object_changed_stop_writers");
+            modified /= 1000;
+        } else {
+            var current = Files.readAttributes(checkedLocal(item.location(), true), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            modified = current.lastModifiedTime().toMillis();
+            bytes = current.size();
+        }
+        long expectedModified = item.location().startsWith("s3://") ? item.modifiedMillis() / 1000 : item.modifiedMillis();
+        if (modified != expectedModified || bytes != item.bytes())
+            throw new IllegalStateException("object_changed_stop_writers");
+    }
+
+    public void deleteRetentionObject(RetentionObject item) throws Exception {
+        verifyRetentionObject(item);
+        delete(item.location());
+        if (countLocation(item.location()) != 0) throw new IllegalStateException("object_delete_not_verified");
+    }
 
     /** Complete inventory before any delete. Unknown names are never maintenance candidates. */
     public java.util.List<RetentionObject> retentionInventory() throws Exception {
@@ -156,7 +251,7 @@ public class ObjectStorageService {
                     if (!cache && !knownDocumentObject(relative)) continue;
                     var attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                     objects.add(new RetentionObject(path.toAbsolutePath().normalize().toString(),
-                        attrs.lastModifiedTime().toMillis(), attrs.size(), cache));
+                        attrs.lastModifiedTime().toMillis(), attrs.size(), cache, null));
                 }
             }
         }
@@ -169,7 +264,8 @@ public class ObjectStorageService {
                 String relative = key.substring("users/".length()).replaceFirst("/knowledge/", "/");
                 if (knownDocumentObject(relative)) {
                     objects.add(new RetentionObject("s3://" + bucket + "/" + key,
-                        item.lastModified().toInstant().toEpochMilli(), item.size(), false));
+                        item.lastModified().toInstant().toEpochMilli(), item.size(), false,
+                        item.etag() == null ? null : item.etag().replace("\"", "")));
                 }
             }
         }

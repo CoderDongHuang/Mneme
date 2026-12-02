@@ -3,6 +3,7 @@ package com.mneme.maintenance;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mneme.service.ObjectStorageService;
 import com.mneme.service.StorageRetention;
+import com.mneme.service.StorageRecovery;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -16,12 +17,32 @@ public final class RetentionMain {
     public static void main(String[] args) {
         var json = new ObjectMapper();
         try {
-            if (Arrays.stream(args).anyMatch(value -> !java.util.Set.of("--apply", "--offline").contains(value)))
-                throw new IllegalArgumentException();
-            boolean apply = Arrays.asList(args).contains("--apply");
-            if (apply && !Arrays.asList(args).contains("--offline")) throw new IllegalArgumentException();
-            var input = json.readTree(System.in);
-            if (input == null || !input.isObject()) throw new IllegalArgumentException();
+            System.out.println(json.writeValueAsString(run(args, json)));
+        } catch (Exception error) {
+            // Paths, database URLs, task bodies and credentials must not enter operator logs.
+            System.out.println("{\"status\":\"failed\",\"code\":\"retention_failed\"}");
+            System.exit(1);
+        }
+    }
+
+    private static Object run(String[] args, ObjectMapper json) throws Exception {
+        if (Arrays.stream(args).anyMatch(value -> !java.util.Set.of("--apply", "--offline", "--export", "--verify", "--restore").contains(value)))
+            throw new IllegalArgumentException();
+        boolean apply = Arrays.asList(args).contains("--apply");
+        if (apply && !Arrays.asList(args).contains("--offline")) throw new IllegalArgumentException();
+        var input = json.readTree(System.in);
+        if (input == null || !input.isObject()) throw new IllegalArgumentException();
+        try (var storage = new ObjectStorageService(env("STORAGE_BACKEND", "local"),
+            env("FILE_STORAGE_PATH", "../data/files"), env("OBJECT_STORAGE_ENDPOINT", ""),
+            env("OBJECT_STORAGE_ACCESS_KEY", ""), env("OBJECT_STORAGE_SECRET_KEY", ""),
+            env("OBJECT_STORAGE_BUCKET", "mneme"), false)) {
+            var modes = Arrays.stream(args).filter(value -> java.util.Set.of("--export", "--verify", "--restore").contains(value)).toList();
+            if (!modes.isEmpty()) {
+                if (modes.size() != 1 || apply || !Arrays.asList(args).contains("--offline") || input.size() != 0)
+                    throw new IllegalArgumentException();
+                return new StorageRecovery(storage)
+                    .run(modes.get(0).substring(2), java.nio.file.Path.of("/recovery"));
+            }
             var allowed = java.util.Set.of("versions", "version_days", "task_days", "orphan_hours", "cache_hours", "cache_bytes", "pinned_locations");
             input.fieldNames().forEachRemaining(name -> { if (!allowed.contains(name)) throw new IllegalArgumentException(); });
             var pins = new HashSet<String>();
@@ -38,20 +59,12 @@ public final class RetentionMain {
                 number(input, "cache_hours", 24), longNumber(input, "cache_bytes", 1073741824L), pins);
             var source = new DriverManagerDataSource(env("SPRING_DATASOURCE_URL", ""),
                 env("SPRING_DATASOURCE_USERNAME", "mneme_gateway"), env("SPRING_DATASOURCE_PASSWORD", ""));
-            var storage = new ObjectStorageService(env("STORAGE_BACKEND", "local"),
-                env("FILE_STORAGE_PATH", "../data/files"), env("OBJECT_STORAGE_ENDPOINT", ""),
-                env("OBJECT_STORAGE_ACCESS_KEY", ""), env("OBJECT_STORAGE_SECRET_KEY", ""),
-                env("OBJECT_STORAGE_BUCKET", "mneme"), false);
             // DATETIME values share the application's UTC session convention.
             try (var connection = source.getConnection()) {
                 var jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
                 jdbc.execute("SET time_zone = '+00:00'");
-                System.out.println(json.writeValueAsString(new StorageRetention(jdbc, storage).run(policy, apply, Instant.now())));
+                return new StorageRetention(jdbc, storage).run(policy, apply, Instant.now());
             }
-        } catch (Exception error) {
-            // Paths, database URLs, task bodies and credentials must not enter operator logs.
-            System.out.println("{\"status\":\"failed\",\"code\":\"retention_failed\"}");
-            System.exit(1);
         }
     }
 

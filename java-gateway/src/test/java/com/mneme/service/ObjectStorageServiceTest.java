@@ -9,6 +9,16 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ObjectStorageServiceTest {
+    @org.junit.jupiter.api.Test void closesBothOwnedClientsEvenIfThePrimaryCloseFails() throws Exception {
+        var storage = new ObjectStorageService("local", "data/files", "", "", "", "mneme");
+        var primary = org.mockito.Mockito.mock(io.minio.MinioClient.class);
+        var diagnostic = org.mockito.Mockito.mock(io.minio.MinioClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(storage, "minio", primary);
+        org.springframework.test.util.ReflectionTestUtils.setField(storage, "diagnosticMinio", diagnostic);
+        org.mockito.Mockito.doThrow(new java.io.IOException("close failed")).when(primary).close();
+        assertThrows(java.io.IOException.class, storage::close);
+        org.mockito.Mockito.verify(diagnostic).close();
+    }
     @TempDir Path root;
 
     @Test

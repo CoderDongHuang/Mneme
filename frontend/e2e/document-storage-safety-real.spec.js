@@ -12,7 +12,9 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 test('十次替换恢复旧版后离线留存清理保护引用且可继续上传', async ({ page }, testInfo) => {
   test.setTimeout(300000)
   let account, cleanup, maintenanceWriters
-  const mysql = execFileSync('docker', ['ps', '--filter', 'label=com.docker.compose.service=mysql', '--filter', 'label=com.docker.compose.container-number=1', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim()
+  const projectFilter = process.env.MNEME_E2E_COMPOSE_PROJECT
+    ? ['--filter', `label=com.docker.compose.project=${process.env.MNEME_E2E_COMPOSE_PROJECT}`] : []
+  const mysql = execFileSync('docker', ['ps', ...projectFilter, '--filter', 'label=com.docker.compose.service=mysql', '--filter', 'label=com.docker.compose.container-number=1', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim()
   expect(mysql).toMatch(/^[a-f0-9]+$/)
   const sql = query => execFileSync('docker', ['exec', '-i', mysql, 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -B mneme'], { input: query, encoding: 'utf8', timeout: 15000 }).trim()
   async function api(method, path, options = {}, context = page.request) {
@@ -96,23 +98,22 @@ test('十次替换恢复旧版后离线留存清理保护引用且可继续上�
     await page.screenshot({ path: testInfo.outputPath('storage-versions.png'), fullPage: true, animations: 'disabled' })
     const deployment = execFileSync('docker', ['inspect', mysql, '--format', '{{index .Config.Labels "com.docker.compose.project"}}'], { encoding: 'utf8' }).trim()
     const peers = execFileSync('docker', ['ps', '--filter', `label=com.docker.compose.project=${deployment}`, '-q'], { encoding: 'utf8' }).trim().split(/\s+/)
-    maintenanceWriters = JSON.parse(execFileSync('docker', ['inspect', ...peers], { encoding: 'utf8' }))
+    const deploymentPeers = JSON.parse(execFileSync('docker', ['inspect', ...peers], { encoding: 'utf8' }))
+    maintenanceWriters = deploymentPeers
       .filter(peer => ['java-gateway', 'python-agent'].includes(peer.Config.Labels['com.docker.compose.service']))
       .map(peer => peer.Id)
+    const gateway = deploymentPeers.find(peer => peer.Config.Labels['com.docker.compose.service'] === 'java-gateway')
     expect(maintenanceWriters.length).toBeGreaterThanOrEqual(2)
     const receipt = JSON.parse(execFileSync(process.env.MNEME_MAINTENANCE_PYTHON || 'python',
-      [fileURLToPath(new URL('../../scripts/check_retention.py', import.meta.url)), String(account.userId), String(document.id)],
+      [fileURLToPath(new URL('../../scripts/check_retention.py', import.meta.url)), String(account.userId), String(document.id), '--container', gateway.Id],
       { encoding: 'utf8', timeout: 240000 }))
-    if (receipt.status === 'remote_read_only') {
-      testInfo.annotations.push({ type: 'retention', description: 'S3：已核验只读巡检与删除阻断；未执行本地文件清理断言' })
-    } else {
-      expect(receipt).toMatchObject({ status: 'completed', versions: 7, objects: 7, caches: 0 })
-    }
+    expect(receipt).toMatchObject({ status: 'completed', versions: 7, caches: 0 })
+    expect([0, 7]).toContain(receipt.objects)
     await expect.poll(async () => {
       try { return (await page.request.get('/api/v1/health')).status() } catch { return 0 }
     }, { timeout: 90000, intervals: [1000, 2000] }).toBe(200)
     const retained = await api('get', `/knowledge/document/${document.id}/versions`)
-    expect(retained.map(version => version.version_number)).toEqual(receipt.status === 'completed' ? [11, 10, 2, 1] : [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+    expect(retained.map(version => version.version_number)).toEqual([11, 10, 2, 1])
     expect(retained.filter(version => version.active).map(version => version.version_number)).toEqual([1])
     const after = await api('get', `/workspace/documents/${document.id}/preview`)
     expect(after.parse_report.chunks.some(chunk => chunk.content.includes('QZ-7294-0'))).toBe(true)

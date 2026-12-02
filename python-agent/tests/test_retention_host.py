@@ -227,3 +227,58 @@ def test_qa_recovery_excludes_unrelated_large_stores_and_resets_globals(monkeypa
         qa.capture_recovery({'Id': 'actual-mysql'}, tmp_path / 'files', tmp_path)
     assert qa.backup.DATA_SOURCES is original_sources
     assert qa.backup.run_compose is original_runner
+
+
+def test_remote_bundle_authenticates_decrypts_and_rejects_stale_sql(tmp_path, monkeypatch):
+    backup = load_qa().backup
+    monkeypatch.setenv('BACKUP_ENCRYPTION_KEY', 'synthetic-retention-encryption-key-1234')
+    monkeypatch.setenv('BACKUP_SIGNING_KEY', 'synthetic-retention-signing-key-1234')
+    monkeypatch.delenv('BACKUP_KMS_COMMAND', raising=False)
+    staging = tmp_path / 'staging'
+    originals = staging / host.RECOVERY_PREFIX
+    originals.mkdir(parents=True)
+    (originals / 'index.json').write_text('{"format":1}', encoding='utf-8')
+    (originals / 'private.blob').write_bytes(b'private original')
+    (staging / 'payload/mysql.sql').write_bytes(b'current sql')
+    archive = tmp_path / 'bundle.tar.gz'
+    backup.create_archive(staging, archive, {'scope': 'retention-originals'})
+    info = target()
+    _, env, stores, network = host.target_config(info)
+    env['STORAGE_BACKEND'] = 's3'
+    calls = []
+
+    def worker(_info, _env, _network, directory, mode):
+        assert (directory / 'private.blob').read_bytes() == b'private original'
+        calls.append(mode)
+        return {'status': 'verified' if mode == 'verify' else 'restored', 'objects': 1}
+
+    monkeypatch.setattr(host, 'recovery_worker', worker)
+    monkeypatch.setattr(host, 'current_sql', lambda *_: b'current sql')
+    host.verify_recovery(backup, archive, info, env, stores)
+    monkeypatch.setattr(host, 'current_sql', lambda *_: b'changed sql')
+    with pytest.raises(ValueError, match='database_is_not_current'):
+        host.verify_recovery(backup, archive, info, env, stores)
+    assert calls == ['verify']
+    host.bundled_recovery(backup, archive, info, env, network, 'restore')
+    assert calls == ['verify', 'restore']
+    monkeypatch.setenv('BACKUP_ENCRYPTION_KEY', 'wrong-retention-key-12345678901234')
+    with pytest.raises(backup.BackupError):
+        host.bundled_recovery(backup, archive, info, env, network, 'restore')
+    assert calls == ['verify', 'restore']
+
+
+def test_recovery_worker_uses_actual_target_and_hides_credentials(tmp_path, monkeypatch):
+    info = target()
+    _, env, _, network = host.target_config(info)
+    calls = []
+
+    def run(command, **options):
+        calls.append((command, options))
+        return SimpleNamespace(returncode=0, stdout='{"status":"exported","objects":2}')
+
+    monkeypatch.setattr(host.subprocess, 'run', run)
+    host.recovery_worker(info, env, network, tmp_path, 'export')
+    command, options = calls[0]
+    assert 'deployed-id:ro' in command and 'sha256:actual-image' in command
+    assert command[-2:] == ['--export', '--offline'] and options['input'] == '{}'
+    assert 'synthetic-secret' not in ' '.join(command)

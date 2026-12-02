@@ -66,6 +66,24 @@ def test_keyset_cycles_include_no_qdrant_users_and_do_not_load_all_states():
     assert sum(worker.run_batch()["expired"] for _ in range(3)) == 1
 
 
+def test_unread_count_receipts_expire_but_active_and_deletion_evidence_remain(tmp_path):
+    from app.memory.session_store import SessionStore
+    manifests = SessionStore(str(tmp_path / 'sessions'))
+    for user in ('alice', 'deleted'):
+        manifests.register_session(user, 'old', delivery_id='one')
+        manifests.register_session(user, 'active', delivery_id='two')
+        data = manifests._load(user)
+        data['old']['last_updated'] = (utc_now() - timedelta(days=31)).isoformat()
+        manifests._save(user, data)
+    generation_store.tombstone('deleted')
+    before = manifests._load('deleted')
+    worker = SessionHistoryRetention(manifest_store=manifests)
+    assert worker.run_batch() == {'scanned': 2, 'expired': 1, 'failed': 0}
+    assert list(manifests._load('alice')) == ['active']
+    assert manifests._load('deleted') == before
+    assert worker.run_batch()['expired'] == 0
+
+
 @pytest.mark.parametrize("stage", ["rollback", "lost_ack"])
 def test_sql_failure_remains_retryable_without_counting_unacknowledged_commits(monkeypatch, stage):
     seed("alice")

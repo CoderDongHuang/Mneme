@@ -9,6 +9,7 @@
 """
 
 from typing import List
+from collections import OrderedDict
 from datetime import datetime
 from threading import RLock
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -42,7 +43,7 @@ class ShortTermMemoryManager:
     """
 
     def __init__(self):
-        self._store: dict = {}
+        self._store: dict = OrderedDict()
         self._last_summary_time: dict = {}
         self._revisions: dict = {}
         self._lock = RLock()
@@ -64,6 +65,11 @@ class ShortTermMemoryManager:
                 logger.info("message_count=%d %s", len(restored), memory_log_fields(
                     "history_restore", "completed", source_session_id=session_id))
         self._store[key] = self._copy(restored or [])
+        self._store.move_to_end(key)
+        while len(self._store) > settings.session_memory_cache_max_sessions:
+            evicted, _ = self._store.popitem(last=False)
+            self._revisions.pop(evicted, None)
+            self._last_summary_time.pop(evicted, None)
         return self._store[key]
 
     def _persist(self, session_id, user_id, state):

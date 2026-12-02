@@ -88,25 +88,34 @@ def main():
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     try:
-        info = json.loads(docker('inspect', args.container))[0]
-        project, data = config(info)
-        if not args.apply:
-            print(json.dumps({'status': 'planned', 'stores': list(data['stores']),
-                              'requires': 'stop all Gateway/Agent replicas; use a verified recovery set'}))
-            return 0
-        ids = docker('ps', '-q').split()
-        stopped_writers(project, info, json.loads(docker('inspect', *ids)) if ids else [], data['stores'])
-        result = subprocess.run(['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only',
-                                 '--tmpfs', '/tmp', '--volumes-from', info['Id'], '--entrypoint', 'python',
-                                 info['Image'], '-m', 'app.storage.sqlite_maintenance', '--apply', '--offline'],
-                                input=json.dumps(data), capture_output=True, text=True, encoding='utf-8')
-        # Print only the worker's structured, content-free receipt.
-        receipt = json.loads(result.stdout)
-        print(json.dumps(receipt))
-        return 0 if result.returncode == 0 and receipt.get('status') == 'completed' else 1
+        try:
+            from .backup_restore import operation_lock
+        except ImportError:
+            from backup_restore import operation_lock
+        with operation_lock():
+            return maintain(args)
     except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError):
         print('FAIL: maintenance unavailable; verify stopped writers, image, paths and storage', file=sys.stderr)
         return 1
+
+
+def maintain(args):
+    info = json.loads(docker('inspect', args.container))[0]
+    project, data = config(info)
+    if not args.apply:
+        print(json.dumps({'status': 'planned', 'stores': list(data['stores']),
+                          'requires': 'stop all Gateway/Agent replicas; use a verified recovery set'}))
+        return 0
+    ids = docker('ps', '-q').split()
+    stopped_writers(project, info, json.loads(docker('inspect', *ids)) if ids else [], data['stores'])
+    result = subprocess.run(['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only',
+                             '--tmpfs', '/tmp', '--volumes-from', info['Id'], '--entrypoint', 'python',
+                             info['Image'], '-m', 'app.storage.sqlite_maintenance', '--apply', '--offline'],
+                            input=json.dumps(data), capture_output=True, text=True, encoding='utf-8')
+    # Print only the worker's structured, content-free receipt.
+    receipt = json.loads(result.stdout)
+    print(json.dumps(receipt))
+    return 0 if result.returncode == 0 and receipt.get('status') == 'completed' else 1
 
 
 if __name__ == '__main__':

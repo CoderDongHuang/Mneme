@@ -5,15 +5,17 @@ from app.core.logging import setup_logger, memory_log_fields
 from app.knowledge.generations import generation_store
 from app.memory.session_history import expire_user
 from app.memory.completion_retention import expire_user as expire_completions
+from app.memory.session_store import session_store
 
 logger = setup_logger("session_retention")
 
 
 class SessionHistoryRetention:
-    def __init__(self, store=None, *, batch_size=100):
+    def __init__(self, store=None, *, batch_size=100, manifest_store=None):
         if type(batch_size) is not int or not 1 <= batch_size <= 1000:
             raise ValueError("Invalid history retention batch size")
         self.store = store or generation_store
+        self.manifests = manifest_store or session_store
         self.batch_size = batch_size
         self._after = None
         self._lock = Lock()
@@ -35,6 +37,7 @@ class SessionHistoryRetention:
                     with self.store.locked(user_id) as state:
                         count = expire_user(state)
                         count += expire_completions(state)
+                    count += self.manifests.expire_sessions(user_id)
                     result["expired"] += count  # Count only acknowledged commits.
                 except Exception as error:
                     result["failed"] += 1

@@ -104,6 +104,48 @@ def test_summary_keeps_delivery_receipts_and_replay_does_not_restore_old_message
     assert manager.get_history("s", user_id="alice") == before
 
 
+@pytest.mark.parametrize("limit,value", [("session_history_max_messages", 1), ("session_history_max_bytes", 1)])
+def test_history_capacity_rejects_append_without_changing_durable_history(monkeypatch, limit, value):
+    manager = ShortTermMemoryManager()
+    manager.add_message("s", message(), user_id="alice", delivery_id="first")
+    before = generation_store.snapshot("alice")
+    monkeypatch.setattr(session_history, "settings", SimpleNamespace(**(vars(settings) | {
+        "SESSION_TTL_HOURS": settings.SESSION_TTL_HOURS, limit: value})))
+    with pytest.raises(ValueError, match="历史容量"):
+        manager.add_message("s", message("next"), user_id="alice", delivery_id="next")
+    assert generation_store.snapshot("alice") == before
+    assert manager.get_history("s", user_id="alice") == session_history.messages(
+        before["session_histories"][session_history.session_key("s")])
+    manager.add_message("s", message(), user_id="alice", delivery_id="first")
+    assert generation_store.snapshot("alice") == before
+
+
+def test_local_history_cache_evicts_without_losing_sql_or_delivery_evidence(monkeypatch):
+    import app.memory.short_term_memory as module
+    monkeypatch.setattr(module, 'settings', SimpleNamespace(**(vars(settings) | {'session_memory_cache_max_sessions': 1})))
+    manager = ShortTermMemoryManager()
+    manager.add_message('first', message('one'), user_id='alice', delivery_id='one')
+    manager.add_message('second', message('two'), user_id='alice', delivery_id='two')
+    assert len(manager._store) == 1 and len(manager._revisions) == 1
+    manager.add_message('first', message('one'), user_id='alice', delivery_id='one')
+    assert [m.content for m in manager.get_history('first', user_id='alice')] == ['one']
+    assert len(manager._store) == 1
+
+
+def test_over_capacity_legacy_history_migrates_and_remains_readable(monkeypatch):
+    import json
+    monkeypatch.setattr(session_history, 'settings', SimpleNamespace(**(vars(settings) | {
+        'SESSION_TTL_HOURS': settings.SESSION_TTL_HOURS, 'session_history_max_messages': 1})))
+    monkeypatch.setattr(session_persistence, '_ensure_connection', lambda: True)
+    payload = json.dumps([message('old one').model_dump(), message('old two').model_dump()])
+    monkeypatch.setattr(session_persistence, '_redis', SimpleNamespace(get=lambda _: payload))
+    assert len(ShortTermMemoryManager().get_history('legacy', user_id='alice')) == 2
+    before = generation_store.snapshot('alice')
+    with pytest.raises(ValueError, match='历史容量'):
+        ShortTermMemoryManager().add_message('legacy', message('new'), user_id='alice', delivery_id='new')
+    assert generation_store.snapshot('alice') == before
+
+
 def test_expiry_removes_body_and_receipts_even_with_hot_local_cache(monkeypatch):
     manager = ShortTermMemoryManager()
     manager.add_message("s", message(), user_id="alice", delivery_id="turn")

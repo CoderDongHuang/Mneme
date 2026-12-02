@@ -133,7 +133,7 @@ class SessionPersistence:
                 return None
             # Outside the Redis exception handler: a failed SQL commit must
             # propagate, never be mislabeled as successful cache degradation.
-            session_history.save(state, session_id, restored)
+            session_history.save(state, session_id, restored, enforce_capacity=False)
             return restored
 
     def delete_session(self, session_id: str, *, user_id="default"):

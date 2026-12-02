@@ -214,6 +214,15 @@ class ReflectionScheduler:
                     delivery_count = sum(len(items) for items in receipts.values())
                     if delivery_count >= getattr(settings, "memory_reflection_max_deliveries", 4096):
                         raise ValueError("反思投递回执容量已满，请等待反思任务完成或清理旧会话")
+                    # Failed SQL commits leave non-expiring Redis evidence.
+                    # Bound those markers too, while allowing their exact retry
+                    # to finish the SQL handoff and free its marker.
+                    if self._redis.get(marker) is None:
+                        pending = set()
+                        for key in self._delivery_keys(user_id):
+                            pending.add(key)
+                            if len(pending) >= settings.memory_reflection_max_deliveries:
+                                raise ValueError("反思待确认回执容量已满，请重试原任务或清理旧会话")
                     count = int(self._redis.eval(
                         _RECORD_SCRIPT, 2, self._counter_key(user_id), marker, _COUNTER_TTL_SECONDS,
                     ))
