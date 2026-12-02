@@ -56,6 +56,7 @@ function QuizView({ owner, currentOwner }) {
   const selection = useRef(0)
   const draftChain = useRef(Promise.resolve())
   const currentDraft = useRef(null)
+  const resultRef = useRef(null)
   const draftTimer = useRef(null)
   const submission = useRef(null)
   const draftRead = useRef(null)
@@ -118,6 +119,7 @@ function QuizView({ owner, currentOwner }) {
   const questions = selected ? quizArray(selected.questions_json) : []
   const question = questions[index]
   const feedback = result?.feedback?.[index]
+  useEffect(() => { if (result) resultRef.current?.focus() }, [result])
   function move(next) { setIndex(next); setHint(false) }
   async function submit() {
     await run(async () => {
@@ -164,7 +166,7 @@ function QuizView({ owner, currentOwner }) {
         <div className="action-row"><button className="text-button" onClick={() => setHint(!hint)}><Lightbulb size={16} />{hint ? t("收起提示") : t("查看提示")}</button><button className="text-button" onClick={() => { setReason(''); setReport(true) }}><Flag size={16} />{t("报告题目问题")}</button></div>{hint && <p className="hint-panel">{question.hint || t("试着回忆原文中的概念、条件和例子。")}</p>}
         {feedback && <div className="answer-panel" role="status"><StatusPill tone={feedback.correct ? 'success' : 'warning'}>{feedback.correct ? t("回答正确") : t("需要巩固")}</StatusPill><h3>{t("参考答案")}</h3><p className="preserve-space">{feedback.expected}</p><h3>{t("原文依据")}</h3><p>{feedback.evidence}</p>{feedback.source?.document_id && <Link className="text-link" to={`/workspace?document=${String(feedback.source.document_id).replace(/^doc_/, '')}&page=${feedback.source.page || 1}`}>{t("查看来源原文 →")}</Link>}</div>}
         <footer className="question-controls"><button disabled={index === 0 || busy} onClick={() => move(index - 1)}><ChevronLeft size={17} />{t("上一题")}</button>{index < questions.length - 1 ? <button disabled={busy} onClick={() => move(index + 1)}>{answers[index] ? t("下一题") : t("跳过此题")}<ChevronRight size={17} /></button> : !result && <button className="primary-button" disabled={busy} onClick={submit}>{busy ? t("提交中…") : t("提交测验（已答 {0} 题）", [fmt.integer(answers.filter(a => a?.trim()).length)])}</button>}</footer>
-        {result && <p role="status">{t("本次原始得分 ")}{fmt.number(result.raw_score ?? result.score)}{t(" / 100 · 校准得分 ")}{fmt.number(result.score)}{t(" / 100。错题已加入复习记录。")}<Link className="text-link" to="/review">{t("去复习 →")}</Link></p>}
+        {result && <p ref={resultRef} tabIndex={-1} role="status">{t("本次原始得分 ")}{fmt.number(result.raw_score ?? result.score)}{t(" / 100 · 校准得分 ")}{fmt.number(result.score)}{t(" / 100。错题已加入复习记录。")}<Link className="text-link" to="/review">{t("去复习 →")}</Link></p>}
       </> : <p>{t("此测验暂无题目。")}</p>}</section></div>
       <aside className="context-panel">{selected ? <QuizAttempts key={selected.id} quizId={selected.id} questionCount={questions.length} revision={attemptRevision} busy={busy || submissionPending} onChoose={attempt => run(async () => {
         await flushDraft()
