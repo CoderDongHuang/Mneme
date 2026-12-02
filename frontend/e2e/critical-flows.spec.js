@@ -84,7 +84,7 @@ test('文档版本历史可查看且当前版本不可重复恢复', async ({ pa
   expect(dimensions.scroll).toBe(dimensions.client)
 })
 
-test('文档版本损坏回执留在弹窗内并仅以 GET 重试', async ({ page }) => {
+for (const failure of ['damaged', 'rate-limited']) test(`文档版本 ${failure} 留在弹窗内并仅以 GET 重试`, async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 900 })
   const errors = []
   const requests = []
@@ -94,6 +94,10 @@ test('文档版本损坏回执留在弹窗内并仅以 GET 重试', async ({ pag
   ])))
   await page.route('**/api/v1/knowledge/document/9/versions', route => {
     requests.push(route.request().method())
+    if (requests.length === 1 && failure === 'rate-limited') return route.fulfill({
+      status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json',
+      body: JSON.stringify({ code: 429, message: '请求过于频繁，请在 1 秒后重试' }),
+    })
     return route.fulfill(ok(requests.length === 1 ? null : [
       { version_number: 2, file_name: 'guide.pdf', active: 1, sha256: 'abc123' },
       { version_number: 1, active: 0 },

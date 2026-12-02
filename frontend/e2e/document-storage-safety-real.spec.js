@@ -46,11 +46,33 @@ test('十次替换恢复旧版后离线留存清理保护引用且可继续上�
     expect(versions.map(version => version.version_number)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
     expect(versions.filter(version => version.active).map(version => version.version_number)).toEqual([11])
     expect(new Set(versions.map(version => version.sha256)).size).toBe(11)
+    const dialog = page.getByRole('dialog', { name: '版本历史', exact: true })
+    async function readVersions() {
+      let action = () => page.getByRole('button', { name: '版本历史', exact: true }).click()
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const [response] = await Promise.all([
+          page.waitForResponse(response => response.request().method() === 'GET'
+            && new URL(response.url()).pathname === `/api/v1/knowledge/document/${document.id}/versions`),
+          action(),
+        ])
+        if (response.status() !== 429) {
+          expect(response.status(), 'Version history read must succeed').toBe(200)
+          return
+        }
+        // Ten rapid replacements share the production read limiter with polling.
+        // Exercise the existing GET-only recovery after its explicit Retry-After.
+        const seconds = Number(response.headers()['retry-after'])
+        expect(seconds > 0 && seconds <= 60).toBe(true)
+        await expect(dialog.getByRole('alert')).toContainText('文档版本加载失败，请重试。')
+        await delay(seconds * 1000 + 250)
+        action = () => dialog.getByRole('button', { name: '重试 / Retry', exact: true }).click()
+      }
+      throw new Error('Version history read remained rate limited')
+    }
     await page.goto('/knowledge')
     await expect(page.getByLabel('资料库', { exact: true })).toHaveValue(String(kb.id))
     await page.getByLabel('文档操作：version-10.txt', { exact: true }).click()
-    await page.getByRole('button', { name: '版本历史', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: '版本历史', exact: true })
+    await readVersions()
     await expect(dialog.getByRole('button', { name: /v11 · version-10.txt/ })).toBeDisabled()
     page.once('dialog', confirmation => confirmation.accept())
     await dialog.getByRole('button', { name: /v1 · version-0.txt/ }).click()
@@ -64,7 +86,7 @@ test('十次替换恢复旧版后离线留存清理保护引用且可继续上�
     expect(sql(`SELECT COUNT(*) FROM knowledge_document_version WHERE document_id=${document.id};`)).toBe('11')
     await page.reload()
     await page.getByLabel('文档操作：version-0.txt', { exact: true }).click()
-    await page.getByRole('button', { name: '版本历史', exact: true }).click()
+    await readVersions()
     await expect(dialog.getByRole('button', { name: /v1 · version-0.txt/ })).toBeDisabled()
     await expect(dialog.getByRole('button', { name: '关闭 / Close', exact: true })).toHaveCount(1)
     expect(await dialog.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), 'Version dialog must fit its content width').toBe(true)
