@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 class ProcessingTaskIngestionTest {
     @Test void cancelledIngestionUsesRetryableCleanupInsteadOfPermanentDocumentDeletion() {
         var http = mock(RestTemplate.class);
-        var service = new ProcessingTaskService(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
+        var service = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
             mock(KnowledgeBaseMapper.class), new ObjectMapper(), http, new SimpleMeterRegistry(),
             mock(NotificationService.class), mock(JdbcTemplate.class), mock(ObjectStorageService.class), mock(TaskLeaseService.class), mock(PendingMemoryService.class));
         ReflectionTestUtils.setField(service, "pythonAgentUrl", "http://agent");
@@ -36,7 +36,7 @@ class ProcessingTaskIngestionTest {
             java.util.function.Function<Map<String, Object>, Object> change = invocation.getArgument(0);
             return change.apply(Map.of("status", "cancelling"));
         });
-        assertEquals(Boolean.TRUE, ReflectionTestUtils.invokeMethod(service, "finishCancelled", task, lease));
+        assertEquals(Boolean.TRUE, ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "finishCancelled", task, lease));
         verify(http).delete("http://agent/api/v1/knowledge/internal/cancelled-documents/doc_7?user_id=1&kb_id=2");
         verify(lease).finish("cancelled", null);
     }
@@ -50,14 +50,14 @@ class ProcessingTaskIngestionTest {
         var documents = mock(KnowledgeDocumentMapper.class);
         var tasks = mock(ProcessingTaskMapper.class);
         var jdbc = mock(JdbcTemplate.class);
-        var service = new ProcessingTaskService(tasks, documents, mock(KnowledgeBaseMapper.class), new ObjectMapper(),
+        var service = ProcessingTaskFixtures.worker(tasks, documents, mock(KnowledgeBaseMapper.class), new ObjectMapper(),
             mock(RestTemplate.class), new SimpleMeterRegistry(), mock(NotificationService.class), jdbc,
             mock(ObjectStorageService.class), mock(TaskLeaseService.class), mock(PendingMemoryService.class));
         var task = new ProcessingTask(); task.setAggregateId(7L); task.setTaskId("current");
         var document = new KnowledgeDocument(); document.setIndexGeneration(2L); document.setParseTaskId("current"); document.setStatus("processing");
         when(documents.selectForUpdate(7L)).thenReturn(document);
         var report = new java.util.HashMap<String,Object>(); report.put("index_generation", generation);
-        assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(service, "persistIngestion", task,
+        assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "persistIngestion", task,
             new IngestionResult("done", "doc_7", 9, report), mock(TaskLeaseService.Lease.class)));
         assertEquals("processing", document.getStatus());
         verify(documents, never()).updateById(any(KnowledgeDocument.class));
@@ -68,7 +68,7 @@ class ProcessingTaskIngestionTest {
         for (String state : List.of("absent", "deleting", "wrong_document", "new_task")) {
             var documents = mock(KnowledgeDocumentMapper.class);
             var tasks = mock(ProcessingTaskMapper.class);
-            var service = new ProcessingTaskService(tasks, documents, mock(KnowledgeBaseMapper.class), new ObjectMapper(),
+            var service = ProcessingTaskFixtures.worker(tasks, documents, mock(KnowledgeBaseMapper.class), new ObjectMapper(),
                 mock(RestTemplate.class), new SimpleMeterRegistry(), mock(NotificationService.class), mock(JdbcTemplate.class),
                 mock(ObjectStorageService.class), mock(TaskLeaseService.class), mock(PendingMemoryService.class));
             var task = new ProcessingTask(); task.setAggregateId(7L); task.setTaskId("current");
@@ -77,7 +77,7 @@ class ProcessingTaskIngestionTest {
             document.setStatus(state.equals("deleting") ? "deleting" : "processing");
             when(documents.selectForUpdate(7L)).thenReturn(state.equals("absent") ? null : document);
             var result = new IngestionResult("done", state.equals("wrong_document") ? "doc_8" : "doc_7", 9, Map.of("index_generation", 2));
-            assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(service, "persistIngestion", task, result, mock(TaskLeaseService.Lease.class)), state);
+            assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "persistIngestion", task, result, mock(TaskLeaseService.Lease.class)), state);
             verify(documents, never()).updateById(any(KnowledgeDocument.class));
             verifyNoInteractions(tasks);
         }
@@ -88,7 +88,7 @@ class ProcessingTaskIngestionTest {
         var documents = mock(KnowledgeDocumentMapper.class);
         var http = mock(RestTemplate.class);
         var storage = mock(ObjectStorageService.class);
-        var service = new ProcessingTaskService(mock(ProcessingTaskMapper.class), documents,
+        var service = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), documents,
             mock(KnowledgeBaseMapper.class), new ObjectMapper(), http, new SimpleMeterRegistry(),
             mock(NotificationService.class), mock(JdbcTemplate.class), storage, mock(TaskLeaseService.class), mock(PendingMemoryService.class));
         ReflectionTestUtils.setField(service, "pythonAgentUrl", "http://agent");
@@ -107,7 +107,7 @@ class ProcessingTaskIngestionTest {
             java.util.function.Function<Map<String, Object>, Object> change = invocation.getArgument(0);
             return change.apply(Map.of("status", "processing"));
         });
-        ReflectionTestUtils.invokeMethod(service, "ingest", task, lease);
+        ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "ingest", task, lease);
         verify(http).postForObject(anyString(), argThat((Object value) -> value instanceof IngestionRequest request
             && request.indexGeneration() == 1 && "学习资料.pdf".equals(request.sourceName()) && "source.pdf".equals(request.filePath())), eq(IngestionResult.class));
         assertEquals("partial", document.getStatus());

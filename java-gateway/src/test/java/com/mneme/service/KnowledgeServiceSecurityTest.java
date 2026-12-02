@@ -82,6 +82,35 @@ class KnowledgeServiceSecurityTest {
         verify(fixture.tasks).insert(any(ProcessingTask.class));
     }
 
+    @Test void scannerRejectionStopsTheUploadBeforeFilesVersionsAndTasks() throws Exception {
+        Fixture fixture = fixture();
+        var scanner = mock(MaliciousContentScanner.class);
+        var files = (KnowledgeFileService) ReflectionTestUtils.getField(fixture.service, "files");
+        ReflectionTestUtils.setField(files, "maliciousContentScanner", scanner);
+        doThrow(new IllegalArgumentException("blocked by scanner")).when(scanner).scan(any());
+        var file = new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
+        assertThrows(IllegalArgumentException.class, () -> fixture.service.uploadDocument(7L, 3L, file));
+        verify(fixture.documents, never()).insert(any(KnowledgeDocument.class));
+        verifyNoInteractions(fixture.tasks);
+        try (var paths = java.nio.file.Files.walk(root)) {
+            assertEquals(0, paths.filter(java.nio.file.Files::isRegularFile).count());
+        }
+    }
+
+    @Test void failedVersionWriteRemovesStoredSourceBeforeAnyTaskIsPublished() throws Exception {
+        Fixture fixture = fixture();
+        doAnswer(call -> { call.getArgument(0, KnowledgeDocument.class).setId(42L); return 1; })
+            .when(fixture.documents).insert(any(KnowledgeDocument.class));
+        when(fixture.jdbc.queryForObject(contains("MAX(version_number)"),
+            any(org.springframework.jdbc.core.RowMapper.class), eq(42L))).thenThrow(new IllegalStateException("database unavailable"));
+        var file = new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
+        assertThrows(IllegalStateException.class, () -> fixture.service.uploadDocument(7L, 3L, file));
+        verifyNoInteractions(fixture.tasks);
+        try (var paths = java.nio.file.Files.walk(root)) {
+            assertEquals(0, paths.filter(java.nio.file.Files::isRegularFile).count());
+        }
+    }
+
     private Fixture fixture() {
         KnowledgeBaseMapper bases = mock(KnowledgeBaseMapper.class);
         KnowledgeDocumentMapper documents = mock(KnowledgeDocumentMapper.class);
@@ -93,8 +122,8 @@ class KnowledgeServiceSecurityTest {
         ObjectStorageService storage = new ObjectStorageService(
             "local", root.toString(), "", "", "", "mneme");
         KnowledgeService service = new KnowledgeService(
-            bases, documents, tasks, new ObjectMapper(), jdbc, storage, new KnowledgeQuotaService(jdbc, 100L, 100));
-        ReflectionTestUtils.setField(service, "fileStoragePath", root.toString());
+            bases, documents, tasks, new ObjectMapper(), jdbc, storage, new KnowledgeQuotaService(jdbc, 100L, 100),
+            new KnowledgeFileService(storage, root.toString()), new KnowledgeVersionService(jdbc, storage));
         return new Fixture(service, documents, tasks, jdbc);
     }
 

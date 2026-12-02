@@ -201,7 +201,9 @@ class FlywayMigrationTest {
         var service = new WorkspaceService(jdbc, mapper, new RestTemplate());
         // Exercise the real database quota guard inside the import transaction.
         var quota = new com.mneme.service.KnowledgeService(null, null, null, mapper, jdbc, null,
-            new com.mneme.service.KnowledgeQuotaService(jdbc, 2048L, 100));
+            new com.mneme.service.KnowledgeQuotaService(jdbc, 2048L, 100),
+            new com.mneme.service.KnowledgeFileService(null, "./data/files"),
+            new com.mneme.service.KnowledgeVersionService(jdbc, null));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "knowledgeService", quota);
         var exported = service.exportData(sourceUser);
         @SuppressWarnings("unchecked") var importPayload = mapper.readValue(mapper.writeValueAsBytes(exported), java.util.Map.class);

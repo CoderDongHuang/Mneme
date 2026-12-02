@@ -8,31 +8,20 @@ import com.mneme.mapper.KnowledgeBaseMapper;
 import com.mneme.mapper.KnowledgeDocumentMapper;
 import com.mneme.mapper.ProcessingTaskMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.Set;
-import java.security.MessageDigest;
-import java.util.HexFormat;
-import java.util.zip.ZipInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 
 @Service
 public class KnowledgeService {
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(
-        ".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".csv", ".md", ".markdown", ".txt", ".html", ".htm"
-    );
     private final KnowledgeBaseMapper kbMapper;
     private final KnowledgeDocumentMapper docMapper;
     private final ProcessingTaskMapper taskMapper;
@@ -41,11 +30,8 @@ public class KnowledgeService {
     private final ObjectStorageService storage;
     private final KnowledgeQuotaService quotas;
 
-    @Autowired(required = false)
-    private MaliciousContentScanner maliciousContentScanner;
-
-    @Value("${mneme.file-storage-path:./data/files}")
-    private String fileStoragePath;
+    private final KnowledgeFileService files;
+    private final KnowledgeVersionService versions;
 
     public KnowledgeService(
         KnowledgeBaseMapper kbMapper,
@@ -54,7 +40,9 @@ public class KnowledgeService {
         ObjectMapper objectMapper,
         JdbcTemplate jdbc,
         ObjectStorageService storage,
-        KnowledgeQuotaService quotas
+        KnowledgeQuotaService quotas,
+        KnowledgeFileService files,
+        KnowledgeVersionService versions
     ) {
         this.kbMapper = kbMapper;
         this.docMapper = docMapper;
@@ -63,6 +51,8 @@ public class KnowledgeService {
         this.jdbc = jdbc;
         this.storage = storage;
         this.quotas = quotas;
+        this.files = files;
+        this.versions = versions;
     }
 
     @Transactional
@@ -106,37 +96,12 @@ public class KnowledgeService {
     public KnowledgeDocument uploadDocument(Long userId, Long kbId, MultipartFile file) {
         quotas.lockActiveOwner(userId);
         lockOwnedActiveKb(userId, kbId);
-        if (file.isEmpty()) {
-            throw new IllegalArgumentException("上传文件为空");
-        }
-        String originalName = file.getOriginalFilename() == null ? "document" : file.getOriginalFilename();
-        String safeName = Path.of(originalName).getFileName().toString();
-        String lowerName = safeName.toLowerCase(java.util.Locale.ROOT);
-        if (SUPPORTED_EXTENSIONS.stream().noneMatch(lowerName::endsWith)) {
-            throw new IllegalArgumentException("不支持的文件格式");
-        }
-        if (file.getSize() > 30L * 1024 * 1024) throw new IllegalArgumentException("文件不能超过 30MB");
+        String safeName = files.validateNameAndSize(file, false);
         quotas.requireStorageCapacity(userId, file.getSize());
-        validateUpload(file, lowerName);
-        scanUpload(file);
-        Path targetDirectory = Path.of(fileStoragePath, userId.toString(), kbId.toString()).normalize();
-        Path targetPath = targetDirectory.resolve(UUID.randomUUID() + "-" + safeName).normalize();
-        if (!targetPath.startsWith(targetDirectory)) {
-            throw new IllegalArgumentException("文件名不合法");
-        }
+        files.validateUpload(file, safeName.toLowerCase(java.util.Locale.ROOT));
+        var stored = files.store(userId, kbId, safeName, file);
+        String location = stored.location();
         try {
-            Files.createDirectories(targetDirectory);
-            try (var input = file.getInputStream()) {
-                Files.copy(input, targetPath, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception error) {
-            try { Files.deleteIfExists(targetPath); } catch (Exception cleanup) { error.addSuppressed(cleanup); }
-            throw new IllegalStateException("文件保存失败", error);
-        }
-
-        String location = null;
-        try {
-            location = storage.persist(targetPath, userId, kbId, safeName);
             KnowledgeDocument document = new KnowledgeDocument();
             document.setKbId(kbId);
             document.setFileName(safeName);
@@ -144,7 +109,7 @@ public class KnowledgeService {
             document.setStatus("parsing");
             document.setChunkCount(0);
             docMapper.insert(document);
-            saveVersion(document, location, targetPath);
+            versions.saveVersion(document, location, stored.localPath());
             ProcessingTask task = new ProcessingTask();
             String taskId = "task_" + UUID.randomUUID().toString().replace("-", "");
             task.setTaskId(taskId);
@@ -165,97 +130,12 @@ public class KnowledgeService {
             taskMapper.insert(task);
             document.setParseTaskId(taskId);
             docMapper.updateById(document);
-            if ("s3".equals(storage.backend())) Files.deleteIfExists(targetPath);
+            files.complete(stored);
             return document;
         } catch (Exception error) {
-            if (location != null) try { storage.delete(location); } catch (Exception ignored) { }
-            try { Files.deleteIfExists(targetPath); } catch (Exception ignored) { }
+            files.discard(stored);
             throw new IllegalStateException("文档入库或解析任务创建失败", error);
         }
-    }
-
-    private boolean startsWith(byte[] bytes, String value) { byte[] expected = value.getBytes(java.nio.charset.StandardCharsets.US_ASCII); if (bytes.length < expected.length) return false; for (int i=0;i<expected.length;i++) if (bytes[i] != expected[i]) return false; return true; }
-    private boolean isExecutable(byte[] bytes) { return startsWith(bytes, "MZ") || startsWith(bytes, "#!"); }
-
-    private void validateUpload(MultipartFile file, String lowerName) {
-        try (var input = file.getInputStream()) {
-            byte[] header = input.readNBytes(16);
-            boolean zipOffice = lowerName.endsWith(".docx") || lowerName.endsWith(".pptx")
-                || lowerName.endsWith(".xlsx") || lowerName.endsWith(".xlsm");
-            if (isExecutable(header)
-                || (lowerName.endsWith(".pdf") && !startsWith(header, "%PDF"))
-                || (zipOffice && !(header.length >= 4 && header[0] == 'P' && header[1] == 'K'))) {
-                throw new IllegalArgumentException("文件扩展名与内容签名不匹配");
-            }
-            String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase();
-            if (!contentType.isBlank() && !"application/octet-stream".equals(contentType)
-                && !contentType.startsWith("text/") && !contentType.contains("pdf")
-                && !contentType.contains("word") && !contentType.contains("presentation")
-                && !contentType.contains("sheet") && !contentType.contains("excel")
-                && !contentType.contains("office") && !contentType.contains("zip")) {
-                throw new IllegalArgumentException("文件 MIME 类型不受支持");
-            }
-        } catch (java.io.IOException error) {
-            throw new IllegalStateException("文件校验失败", error);
-        }
-        if (lowerName.endsWith(".docx") || lowerName.endsWith(".pptx")
-            || lowerName.endsWith(".xlsx") || lowerName.endsWith(".xlsm")) {
-            validateOfficeArchive(file);
-        }
-    }
-
-    private void validateOfficeArchive(MultipartFile file) {
-        long expanded = 0;
-        int entries = 0;
-        boolean contentTypes = false;
-        try (ZipInputStream zip = new ZipInputStream(file.getInputStream())) {
-            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                entries++;
-                if (entries > 10_000) throw new IllegalArgumentException("Office 文档条目过多");
-                String name = entry.getName().replace('\\', '/').toLowerCase();
-                if (name.equals("[content_types].xml")) contentTypes = true;
-                if (name.startsWith("/") || name.contains("../")
-                    || name.matches(".*\\.(exe|dll|com|bat|cmd|ps1|vbs|js)$")) {
-                    throw new IllegalArgumentException("Office 文档包含危险条目");
-                }
-                byte[] buffer = new byte[8192];
-                for (int read = zip.read(buffer); read >= 0; read = zip.read(buffer)) {
-                    expanded += read;
-                    if (expanded > 200L * 1024 * 1024) {
-                        throw new IllegalArgumentException("Office 文档展开后体积过大");
-                    }
-                }
-            }
-        } catch (java.io.IOException error) {
-            throw new IllegalArgumentException("Office 文档压缩结构无效", error);
-        }
-        if (!contentTypes) throw new IllegalArgumentException("Office 文档缺少内容类型清单");
-    }
-
-    private void saveVersion(KnowledgeDocument document, String location, Path localPath) {
-        try {
-            Integer next = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(version_number),0)+1 FROM knowledge_document_version WHERE document_id=?",
-                (rs, rowNum) -> rs.getInt(1), document.getId());
-            jdbc.update("""
-                INSERT INTO knowledge_document_version(document_id,version_number,file_name,file_path,sha256,size_bytes)
-                VALUES(?,?,?,?,?,?)
-                """, document.getId(), next, document.getFileName(), location,
-                sha256(localPath), Files.size(localPath));
-        } catch (Exception error) {
-            throw new IllegalStateException("文档版本记录失败", error);
-        }
-    }
-
-    private String sha256(Path path) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (var input = Files.newInputStream(path)) {
-            byte[] buffer = new byte[8192];
-            for (int read = input.read(buffer); read >= 0; read = input.read(buffer)) {
-                digest.update(buffer, 0, read);
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
     }
 
     @Transactional
@@ -263,48 +143,30 @@ public class KnowledgeService {
         quotas.lockActiveOwner(userId);
         KnowledgeDocument document = ownedDocument(userId, documentId);
         requireIdleDocument(document);
-        String originalName = file.getOriginalFilename() == null ? "document" : file.getOriginalFilename();
-        String safeName = Path.of(originalName).getFileName().toString();
-        String lowerName = safeName.toLowerCase(java.util.Locale.ROOT);
-        if (SUPPORTED_EXTENSIONS.stream().noneMatch(lowerName::endsWith)) throw new IllegalArgumentException("不支持的文件格式");
-        if (file.isEmpty() || file.getSize() > 30L * 1024 * 1024) throw new IllegalArgumentException("文件大小必须在 30MB 以内");
+        String safeName = files.validateNameAndSize(file, true);
         quotas.requireStorageCapacity(userId, file.getSize());
-        validateUpload(file, lowerName);
-        scanUpload(file);
-        Path directory = Path.of(fileStoragePath, userId.toString(), document.getKbId().toString()).normalize();
-        Path target = directory.resolve(UUID.randomUUID() + "-" + safeName).normalize();
-        if (!target.startsWith(directory)) throw new IllegalArgumentException("文件名不合法");
-        String newLocation = null;
+        files.validateUpload(file, safeName.toLowerCase(java.util.Locale.ROOT));
+        var stored = files.store(userId, document.getKbId(), safeName, file);
         try {
-            Files.createDirectories(directory);
-            try (InputStream input = file.getInputStream()) {
-                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-            newLocation = storage.persist(target, userId, document.getKbId(), safeName);
             document.setFileName(safeName);
-            document.setFilePath(newLocation);
+            document.setFilePath(stored.location());
             document.setStatus("parsing");
             document.setChunkCount(0);
             document.setErrorMessage(null);
             docMapper.updateById(document);
-            saveVersion(document, newLocation, target);
+            versions.saveVersion(document, stored.location(), stored.localPath());
             createDocumentTask(userId, document, "document_ingest");
-            if ("s3".equals(storage.backend())) Files.deleteIfExists(target);
+            files.complete(stored);
             return document;
         } catch (Exception error) {
-            if (newLocation != null) try { storage.delete(newLocation); } catch (Exception ignored) { }
-            try { Files.deleteIfExists(target); } catch (Exception ignored) { }
+            files.discard(stored);
             throw error instanceof RuntimeException runtime ? runtime : new IllegalStateException("文档替换失败", error);
         }
     }
 
     public List<Map<String, Object>> documentVersions(Long userId, Long documentId) {
         ownedDocument(userId, documentId);
-        return jdbc.queryForList("""
-            SELECT version_number,file_name,sha256,size_bytes,created_at,
-                CASE WHEN file_path=(SELECT file_path FROM knowledge_document WHERE id=?) THEN TRUE ELSE FALSE END AS active
-            FROM knowledge_document_version WHERE document_id=? ORDER BY version_number DESC
-            """, documentId, documentId);
+        return versions.documentVersions(documentId);
     }
 
     @Transactional
@@ -312,15 +174,7 @@ public class KnowledgeService {
         quotas.lockActiveOwner(userId);
         KnowledgeDocument document = ownedDocument(userId, documentId);
         requireIdleDocument(document);
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT file_name,file_path FROM knowledge_document_version
-            WHERE document_id=? AND version_number=?
-            """, documentId, version);
-        if (rows.isEmpty()) throw new IllegalArgumentException("文档版本不存在");
-        String location = String.valueOf(rows.get(0).get("file_path"));
-        storage.materialize(location);
-        document.setFileName(String.valueOf(rows.get(0).get("file_name")));
-        document.setFilePath(location);
+        versions.activate(document, version);
         document.setStatus("parsing");
         document.setChunkCount(0);
         document.setErrorMessage(null);
@@ -336,17 +190,6 @@ public class KnowledgeService {
 
     public void discardImportedDocument(KnowledgeDocument document) {
         if (document != null && document.getFilePath() != null) storage.delete(document.getFilePath());
-    }
-
-    private void scanUpload(MultipartFile file) {
-        if (maliciousContentScanner == null) return;
-        try (InputStream input = file.getInputStream()) {
-            maliciousContentScanner.scan(input);
-        } catch (IllegalArgumentException | IllegalStateException error) {
-            throw error;
-        } catch (Exception error) {
-            throw new IllegalStateException("文件扫描失败", error);
-        }
     }
 
     private record ArchivedMultipartFile(String fileName, byte[] content) implements MultipartFile {

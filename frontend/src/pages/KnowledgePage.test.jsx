@@ -198,3 +198,18 @@ test.each(['null', '[]', '{"warnings":{}}', '{"warnings":[null]}', '{"warnings":
     expect(await screen.findByRole('button', { name: 'qa.txt' })).toBeInTheDocument()
     expect(screen.getByText('解析报告格式无效，请重新解析')).toBeInTheDocument()
   })
+
+
+test('creation dialog has one heading and keeps its draft after closing and reopening', async () => {
+  render(<KnowledgePage />)
+  fireEvent.click(await screen.findByRole('button', { name: '新建资料库' }))
+  let dialog = screen.getByRole('dialog', { name: '新建资料库' })
+  expect(within(dialog).getAllByRole('heading', { name: '新建资料库' })).toHaveLength(1)
+  fireEvent.change(within(dialog).getByPlaceholderText('例如：机器学习基础'), { target: { value: '边界回归草稿' } })
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '新建资料库' }))
+  dialog = screen.getByRole('dialog', { name: '新建资料库' })
+  expect(within(dialog).getByPlaceholderText('例如：机器学习基础')).toHaveValue('边界回归草稿')
+  expect(endpoints.createKnowledgeBase).not.toHaveBeenCalled()
+})

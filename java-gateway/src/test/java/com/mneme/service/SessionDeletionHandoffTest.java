@@ -67,7 +67,7 @@ class SessionDeletionHandoffTest {
         proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         sessions = (ChatSessionService) proxy.getProxy();
         leases = new TaskLeaseService(jdbc, manager, 30); http = mock(RestTemplate.class);
-        worker = new ProcessingTaskService(template.getMapper(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
+        worker = ProcessingTaskFixtures.worker(template.getMapper(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
             mock(KnowledgeBaseMapper.class), json, http, new SimpleMeterRegistry(), mock(NotificationService.class), jdbc,
             mock(ObjectStorageService.class), leases, new PendingMemoryService(template.getMapper(PendingMemoryMapper.class), mock(MemoryService.class)));
         ReflectionTestUtils.setField(worker, "pythonAgentUrl", "http://agent");

@@ -74,7 +74,7 @@ class PendingMemoryOutboxTest {
     @AfterEach void cleanup() { leases.close(); jdbc.update("DELETE FROM user WHERE id=?", user); }
 
     ProcessingTaskService worker() {
-        return new ProcessingTaskService(template.getMapper(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
+        return ProcessingTaskFixtures.worker(template.getMapper(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
             mock(KnowledgeBaseMapper.class), json, agent, new SimpleMeterRegistry(), events,
             jdbc, mock(ObjectStorageService.class), leases, pending);
     }
