@@ -26,9 +26,14 @@ test('真实限速上传取消、同批次继续和已提交回执确认', async
   async function chooseFiles(files) {
     // Use the real enabled control: background refresh deliberately disables
     // imports, and assigning the hidden input bypasses that user-visible guard.
+    const importButton = page.getByRole('button', { name: '导入资料', exact: true })
     const chooser = page.waitForEvent('filechooser')
-    await page.getByRole('button', { name: '导入资料', exact: true }).click()
-    await (await chooser).setFiles(files)
+    await importButton.click()
+    const fileChooser = await chooser
+    // Playwright leaves the page running while its file chooser is open.
+    // A notification can refresh the list between clicking and selecting.
+    await expect(importButton).toBeEnabled()
+    await fileChooser.setFiles(files)
   }
   try {
     const suffix = randomUUID().replaceAll('-', '')
