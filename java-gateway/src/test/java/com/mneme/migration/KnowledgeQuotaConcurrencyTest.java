@@ -417,13 +417,32 @@ class KnowledgeQuotaConcurrencyTest {
         factory.setDataSource(source);
         factory.setConfiguration(configuration);
         var session = new SqlSessionTemplate(factory.getObject());
+        var storage = new ObjectStorageService("local", root.toString(), "", "", "", "mneme");
         var target = new KnowledgeService(session.getMapper(KnowledgeBaseMapper.class),
             session.getMapper(KnowledgeDocumentMapper.class), tasks == null ? session.getMapper(ProcessingTaskMapper.class) : tasks,
-            new ObjectMapper(), jdbc, new ObjectStorageService("local", root.toString(), "", "", "", "mneme"), quotas(kbLimit));
-        ReflectionTestUtils.setField(target, "fileStoragePath", root.toString());
+            new ObjectMapper(), jdbc, storage, quotas(kbLimit),
+            new com.mneme.service.KnowledgeFileService(storage, root.toString()),
+            versions(storage));
         var proxy = new ProxyFactory(target);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource()));
         return (KnowledgeService) proxy.getProxy();
+    }
+
+    private com.mneme.service.KnowledgeVersionService versions(ObjectStorageService storage) {
+        var target = new com.mneme.service.KnowledgeVersionService(jdbc, storage);
+        var proxy = new ProxyFactory(target);
+        proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource()));
+        return (com.mneme.service.KnowledgeVersionService) proxy.getProxy();
+    }
+
+    @Test void versionBoundaryRequiresTheCatalogTransaction() {
+        var versions = versions(mock(ObjectStorageService.class));
+        var document = new KnowledgeDocument();
+        document.setId(1L);
+        assertThatThrownBy(() -> versions.saveVersion(document, "source", root.resolve("source")))
+            .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> versions.activate(document, 1))
+            .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
     }
 
     private KnowledgeQuotaService quotas(int kbLimit) {

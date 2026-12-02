@@ -56,7 +56,7 @@ class TaskRetryPolicyTest {
 
     @Test void workerPersistsRateLimitWithoutLeakingBodyAndStillFailsRealFaults() {
         var jdbc = mock(JdbcTemplate.class);
-        var service = new ProcessingTaskService(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
+        var service = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
             mock(KnowledgeBaseMapper.class), new ObjectMapper(), mock(RestTemplate.class), new SimpleMeterRegistry(),
             mock(NotificationService.class), jdbc, mock(ObjectStorageService.class), mock(TaskLeaseService.class), mock(PendingMemoryService.class));
         var lease = mock(TaskLeaseService.Lease.class);

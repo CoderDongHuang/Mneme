@@ -26,7 +26,7 @@ class IndexReconciliationTest {
     final KnowledgeDocumentMapper documents = mock(KnowledgeDocumentMapper.class);
     final RestTemplate http = mock(RestTemplate.class);
     final ObjectStorageService storage = mock(ObjectStorageService.class);
-    final ProcessingTaskService service = new ProcessingTaskService(mock(ProcessingTaskMapper.class), documents,
+    final ProcessingTaskService service = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), documents,
         mock(KnowledgeBaseMapper.class), json, http, new SimpleMeterRegistry(), mock(NotificationService.class),
         mock(JdbcTemplate.class), storage, mock(TaskLeaseService.class), mock(PendingMemoryService.class));
     final TaskLeaseService.Lease lease = mock(TaskLeaseService.Lease.class);
@@ -52,7 +52,7 @@ class IndexReconciliationTest {
     @Test void repairPreservesParseWarningsAndPreviewWithoutMaterializingFile() throws Exception {
         when(http.postForObject(anyString(), any(), eq(IngestionResult.class))).thenReturn(new IngestionResult("done", "doc_7", 3,
             Map.of("index_generation", 0, "vector_index_version", VERSION, "lexical_index_version", VERSION, "index_status", "ready")));
-        ReflectionTestUtils.invokeMethod(service, "repairIndex", task, lease);
+        ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "repairIndex", task, lease);
         assertEquals("partial", document.getStatus()); // A lexical repair cannot fix OCR warnings.
         assertEquals(3, document.getChunkCount());
         assertTrue(document.getParseReport().contains("source preview"));
@@ -67,7 +67,7 @@ class IndexReconciliationTest {
     @Test void mismatchNeverPublishesReady() {
         when(http.postForObject(anyString(), any(), eq(IngestionResult.class))).thenReturn(new IngestionResult("done", "doc_7", 3,
             Map.of("vector_index_version", VERSION, "lexical_index_version", "b".repeat(64), "index_status", "ready")));
-        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(service, "repairIndex", task, lease));
+        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "repairIndex", task, lease));
         verify(documents, never()).updateById(any(KnowledgeDocument.class));
     }
 
@@ -82,7 +82,7 @@ class IndexReconciliationTest {
 
     @Test void denseOnlyResultCannotBecomeReadyEvenIfAgentSaysDone() throws Exception {
         var result = new IngestionResult("done", "doc_7", 3, Map.of("index_generation", 0, "vector_index_version", VERSION, "index_status", "pending"));
-        ReflectionTestUtils.invokeMethod(service, "persistIngestion", task, result, lease);
+        ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "persistIngestion", task, result, lease);
         assertEquals("index_pending", document.getStatus());
         assertEquals("completed", task.getStatus());
     }
@@ -91,7 +91,7 @@ class IndexReconciliationTest {
         document.setParseTaskId("new-task");
         when(http.postForObject(anyString(), any(), eq(IngestionResult.class))).thenReturn(new IngestionResult("done", "doc_7", 3,
             Map.of("vector_index_version", VERSION, "lexical_index_version", VERSION, "index_status", "ready")));
-        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(service, "repairIndex", task, lease));
+        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(service), "repairIndex", task, lease));
         verify(documents, never()).updateById(any(KnowledgeDocument.class));
     }
 }

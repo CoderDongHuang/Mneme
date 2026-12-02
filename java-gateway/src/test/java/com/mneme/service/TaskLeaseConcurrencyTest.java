@@ -227,7 +227,7 @@ class TaskLeaseConcurrencyTest {
                 entered.countDown(); assertThat(resume.await(20, TimeUnit.SECONDS)).isTrue();
                 return new IngestionResult("done", "9", 99, java.util.Map.of());
             });
-            var worker = new ProcessingTaskService(mock(ProcessingTaskMapper.class), documents, mock(KnowledgeBaseMapper.class),
+            var worker = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), documents, mock(KnowledgeBaseMapper.class),
                 new ObjectMapper(), http, new SimpleMeterRegistry(), notifications, jdbc, storage, a, mock(PendingMemoryService.class));
             ReflectionTestUtils.setField(worker, "pythonAgentUrl", "http://agent");
             try (var old = a.claim(TaskLeaseService.Queue.PROCESSING, id, false)) {
@@ -263,7 +263,7 @@ class TaskLeaseConcurrencyTest {
                 jdbc.update("UPDATE processing_task SET status='cancelling' WHERE id=?", id);
                 return root.resolve("source.txt");
             });
-            var worker = new ProcessingTaskService(mock(ProcessingTaskMapper.class), documents, mock(KnowledgeBaseMapper.class),
+            var worker = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), documents, mock(KnowledgeBaseMapper.class),
                 new ObjectMapper(), http, new SimpleMeterRegistry(), mock(NotificationService.class), jdbc, storage, leases, mock(PendingMemoryService.class));
             ReflectionTestUtils.setField(worker, "pythonAgentUrl", "http://agent");
             try (var lease = leases.claim(TaskLeaseService.Queue.PROCESSING, id, false)) {
@@ -287,14 +287,14 @@ class TaskLeaseConcurrencyTest {
             var http = mock(RestTemplate.class);
             var redis = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
             when(redis.hasKey(anyString())).thenReturn(true);
-            var worker = new ProcessingTaskService(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
+            var worker = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), mock(KnowledgeDocumentMapper.class),
                 mock(KnowledgeBaseMapper.class), new ObjectMapper(), http, new SimpleMeterRegistry(),
                 mock(NotificationService.class), jdbc, mock(ObjectStorageService.class), leases, mock(PendingMemoryService.class));
             ReflectionTestUtils.setField(worker, "pythonAgentUrl", "http://agent");
-            ReflectionTestUtils.setField(worker, "cancellationRedis", redis);
+            ReflectionTestUtils.setField(ProcessingTaskFixtures.ingestion(worker), "cancellationRedis", redis);
             try (var old = leases.claim(TaskLeaseService.Queue.PROCESSING, id, false)) {
                 jdbc.update("UPDATE processing_task SET status='cancelling' WHERE id=?", id);
-                assertThat((Boolean) ReflectionTestUtils.invokeMethod(worker, "finishCancelled", task, old)).isTrue();
+                assertThat((Boolean) ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(worker), "finishCancelled", task, old)).isTrue();
                 assertThat(state(TaskLeaseService.Queue.PROCESSING, id)).isEqualTo("cancelling");
                 verifyNoInteractions(http);
                 when(redis.hasKey(anyString())).thenReturn(false);
@@ -303,7 +303,7 @@ class TaskLeaseConcurrencyTest {
                     assertThat(next.fence()).isEqualTo(old.fence() + 1);
                     assertThatThrownBy(() -> old.write(row -> { throw new AssertionError("stale owner ran"); }))
                         .isInstanceOf(TaskLeaseService.LostLease.class);
-                    assertThat((Boolean) ReflectionTestUtils.invokeMethod(worker, "finishCancelled", task, next)).isTrue();
+                    assertThat((Boolean) ReflectionTestUtils.invokeMethod(ProcessingTaskFixtures.ingestion(worker), "finishCancelled", task, next)).isTrue();
                     assertThat(state(TaskLeaseService.Queue.PROCESSING, id)).isEqualTo("cancelled");
                     verify(http, times(1)).delete(anyString());
                 }

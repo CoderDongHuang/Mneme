@@ -66,7 +66,7 @@ class DeletionReadbackTest {
         final KnowledgeBaseMapper bases = mock(KnowledgeBaseMapper.class);
         final AtomicReference<Map<String, Object>> agent = new AtomicReference<>(Map.of("qdrant_chunks", 0, "fts_rows", 0, "qdrant_collections", 0));
         final TaskLeaseService leases = new TaskLeaseService(jdbc, manager, 30);
-        final ProcessingTaskService service = new ProcessingTaskService(mock(ProcessingTaskMapper.class), documents, bases,
+        final ProcessingTaskService service = ProcessingTaskFixtures.worker(mock(ProcessingTaskMapper.class), documents, bases,
             json, http, new SimpleMeterRegistry(), mock(NotificationService.class), jdbc, storage, leases, mock(PendingMemoryService.class));
         Fixture() throws Exception {
             user = user(); kb = kb(user); keepUser = user(); keepKb = kb(keepUser);
@@ -79,7 +79,7 @@ class DeletionReadbackTest {
             when(documents.deleteById(anyLong())).thenAnswer(call -> jdbc.update("DELETE FROM knowledge_document WHERE id=?", call.getArgument(0, Long.class)));
             when(bases.deleteById(anyLong())).thenAnswer(call -> jdbc.update("DELETE FROM knowledge_base WHERE id=?", call.getArgument(0, Long.class)));
             ReflectionTestUtils.setField(service, "pythonAgentUrl", "http://agent");
-            ReflectionTestUtils.setField(service, "fileStoragePath", root.toString());
+            ReflectionTestUtils.setField(ProcessingTaskFixtures.deletion(service), "fileStoragePath", root.toString());
         }
         Path file(long user, long kb, String name) throws Exception {
             var path = root.resolve(user + "/" + kb + "/" + name);
