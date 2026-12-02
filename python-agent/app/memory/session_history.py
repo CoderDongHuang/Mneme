@@ -109,10 +109,14 @@ def messages(value):
     return [Message.model_validate(item) for item in value.get("messages", [])]
 
 
-def save(state, session_id, history):
+def save(state, session_id, history, *, enforce_capacity=True):
     previous = bucket(state, session_id)
+    encoded = [message.model_dump() for message in history]
+    size = len(json.dumps(encoded, ensure_ascii=False, separators=(",", ":")).encode())
+    if enforce_capacity and (len(encoded) > settings.session_history_max_messages or size > settings.session_history_max_bytes):
+        raise ValueError("会话历史容量已满，请压缩历史或新建会话")
     state.setdefault("session_histories", {})[session_key(session_id)] = {
-        "messages": [message.model_dump() for message in history],
+        "messages": encoded,
         "deliveries": dict((previous or {}).get("deliveries", {})),
         "expires_at": (utc_now() + timedelta(hours=settings.SESSION_TTL_HOURS)).timestamp(),
     }

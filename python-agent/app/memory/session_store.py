@@ -103,6 +103,12 @@ class SessionStore:
             raise ValueError("会话投递编号无效")
         return sha256(json.dumps([role, delivery_id], separators=(",", ":")).encode()).hexdigest() if delivery_id else None
 
+    @staticmethod
+    def _require_receipt_capacity(info, delivery):
+        receipts = info.get("message_deliveries", {})
+        if delivery and delivery not in receipts and len(receipts) >= settings.session_delivery_max_receipts:
+            raise ValueError("会话计数回执容量已满，请新建会话")
+
     def register_session(self, user_id: str, session_id: str, title: str = "", message_count: int = 0,
                          *, delivery_id: str = ""):
         delivery = self._delivery_key(delivery_id, "user")
@@ -110,6 +116,7 @@ class SessionStore:
             data = self._load(user_id)
             if delivery and delivery in data.get(session_id, {}).get("message_deliveries", {}):
                 return
+            self._require_receipt_capacity(data.get(session_id, {}), delivery)
             now = utc_now().isoformat()
             if session_id in data:
                 existing = data[session_id]
@@ -145,6 +152,7 @@ class SessionStore:
             if session_id in data:
                 if delivery and delivery in data[session_id].get("message_deliveries", {}):
                     return
+                self._require_receipt_capacity(data[session_id], delivery)
                 data[session_id]["message_count"] = data[session_id].get("message_count", 0) + 1
                 data[session_id]["last_updated"] = utc_now().isoformat()
                 if delivery:
@@ -156,18 +164,7 @@ class SessionStore:
             if state.get("deleted"):
                 return []
             data = self._load(user_id)
-            cutoff = utc_now() - timedelta(days=SESSION_TTL_DAYS)
-            expired = []
-            for sid, info in data.items():
-                try:
-                    if parse_utc(info.get("last_updated", "")) < cutoff:
-                        expired.append(sid)
-                except (ValueError, TypeError):
-                    pass
-            for sid in expired:
-                del data[sid]
-            if expired:
-                self._write(user_id, data)
+            self._expire(user_id, data)
             sessions = [{"id": sid, "title": info.get("title", "新对话"),
                          "message_count": info.get("message_count", 0),
                          "last_updated": info.get("last_updated", "")} for sid, info in data.items()
@@ -181,6 +178,29 @@ class SessionStore:
 
             sessions.sort(key=updated_at, reverse=True)
             return sessions
+
+    def _expire(self, user_id, data):
+        cutoff = utc_now() - timedelta(days=SESSION_TTL_DAYS)
+        expired = []
+        for sid, info in data.items():
+            try:
+                if parse_utc(info.get("last_updated", "")) < cutoff:
+                    expired.append(sid)
+            except (ValueError, TypeError):
+                pass
+        for sid in expired:
+            del data[sid]
+        if expired:
+            self._write(user_id, data)
+        return len(expired)
+
+    def expire_sessions(self, user_id):
+        if not os.path.exists(self._get_file_path(user_id)):
+            return 0
+        with generation_store.locked(user_id) as state, self._lock:
+            if state.get('deleted'):
+                return 0  # Deletion Saga owns its evidence until residual verification.
+            return self._expire(user_id, self._load(user_id))
 
     def delete_session(self, user_id: str, session_id: str):
         with self._changing(user_id, session_id):

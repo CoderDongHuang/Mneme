@@ -33,7 +33,10 @@ class FakeRedis:
         return len(keys)
 
     def get(self, key):
-        return self.leases.get(key, self.states.get(key, self.values.get(key)))
+        return self.leases.get(key, self.states.get(key, self.values.get(key, self.deliveries.get(key))))
+
+    def scan_iter(self, **_options):
+        return iter(self.deliveries)
 
     def set(self, key, value, nx=False, ex=None):
         if nx and key in self.leases:
@@ -155,6 +158,34 @@ def test_reflection_delivery_capacity_rejects_new_receipts_without_redis_increme
         assert fake.values[counter] == 1
     finally:
         object.__setattr__(module.settings, "memory_reflection_max_deliveries", previous)
+
+
+def test_pending_markers_are_bounded_after_failed_sql_commits_and_exact_retry_frees_capacity(monkeypatch):
+    fake = FakeRedis()
+    scheduler = module.ReflectionScheduler(redis_client=fake)
+    original = module.generation_store.locked
+    monkeypatch.setattr(module, 'settings', SimpleNamespace(**(vars(module.settings) | {'memory_reflection_max_deliveries': 2})))
+
+    @contextmanager
+    def fail_commit(user):
+        with original(user) as state:
+            yield state
+            raise OSError('injected SQL rollback')
+
+    monkeypatch.setattr(module.generation_store, 'locked', fail_commit)
+    for delivery in ('first', 'second'):
+        with pytest.raises(OSError):
+            scheduler.record_session('pending-user', 'session', delivery)
+    assert len(fake.deliveries) == 2
+    before = dict(fake.values)
+    with pytest.raises(ValueError, match='待确认回执容量'):
+        scheduler.record_session('pending-user', 'session', 'third')
+    assert fake.values == before and len(fake.deliveries) == 2
+    monkeypatch.setattr(module.generation_store, 'locked', original)
+    scheduler.record_session('pending-user', 'session', 'first')
+    assert len(fake.deliveries) == 1 and fake.values == before
+    scheduler.record_session('pending-user', 'session', 'third')
+    assert len(fake.deliveries) == 1
 
 
 @pytest.mark.parametrize("session,delivery", [("session", ""), ("", "turn")])

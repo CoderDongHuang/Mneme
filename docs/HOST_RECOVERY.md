@@ -78,11 +78,24 @@ python scripts/backup_restore.py --compose-file docker-compose.yml --compose-fil
 python scripts/maintain_retention.py --container mneme-java-gateway-1 --recovery-archive backups/mneme-YYYYMMDD-HHMMSS.tar.gz --apply
 ```
 
-`--keep-stopped` 在成功和失败时都保持应用写入者停止，备份失败必须先查明原因。执行前工具重新核验归档格式/哈希/迁移版本、当前 SQL 和所有托管本地原件；有其他 Gateway、Agent 或共享目录写入者、备份过期/缺原件时拒绝删除。禁止在此期间手工写库。每次执行重新生成计划；执行改变 SQL 后再次执行必须重新备份，旧归档不能授权删除。SQL 元数据事务先提交，再删除对象；文件删除失败时留下可重新盘点的孤儿，不报告成功。
+`--keep-stopped` 在成功和失败时都保持应用写入者停止，备份失败必须先查明原因。执行前工具重新核验归档格式/哈希/迁移版本、当前 SQL 和所有托管原件；有其他 Gateway、Agent 或共享目录写入者、备份过期/缺原件时拒绝删除。禁止在此期间手工写库。每次执行重新生成计划；执行改变 SQL 后再次执行必须重新备份，旧归档不能授权删除。SQL 元数据事务先提交，再删除对象；文件删除失败时留下可重新盘点的孤儿，不报告成功。
 
 结束后按原部署配置先恢复 Redis/Qdrant/对象存储，再 Agent、最后 Gateway，核验健康、旧版预览及新上传；使用已有容器可依次 `docker start`，避免用不匹配的 Compose 配置重建。若需要回退，走上文完整恢复流程，保留本次匹配备份，不能只回滚 SQL。
 
-S3 当前支持只读计划；普通宿主备份无法证明远端原件的恢复覆盖，`--apply` 会拒绝。该工具尚不清理旧 OCR 临时目录、长期活跃会话回执、记忆检查点、备份归档或 SQLite WAL，不代表完整 P2-12 已完成，也不会由网页自动执行。当前 OCR 已改用内存管道，避免新增识别图片/文本/坐标临时文件；旧残片与上传孤儿的边界见 [OCR 管道](INDEX_GENERATIONS.md#ocr-管道与处理时限)。
+S3 执行使用原件恢复包。先停止全部 Gateway、Agent 副本及共享对象存储写入者，再依次执行下列命令。`--capture-recovery` 从实际部署下载全部受管原件，同时保存当前 SQL、Flyway 和模型密钥版本元数据，复用既有加密、签名及密钥版本策略。归档需要额外的原件暂存空间。普通本地完整备份继续使用上面的入口。
+
+```powershell
+python scripts/maintain_retention.py --container mneme-java-gateway-1 --capture-recovery backups/retention-originals.tar.gz
+python scripts/maintain_retention.py --container mneme-java-gateway-1 --recovery-archive backups/retention-originals.tar.gz --apply
+# 如需从该包补回缺失原件，保持写入者停止。
+python scripts/maintain_retention.py --container mneme-java-gateway-1 --restore-objects backups/retention-originals.tar.gz
+```
+
+原件恢复包标记为 `retention-originals`，适用于本地和 S3。执行清理时实际解密并核验全部原件的 SHA-256、当前 SQL 和部署目标身份，重验完整盘点。远端删除前核对 ETag、大小及时间，删除后独立读取确认。SQL 提交后对象删除失败会留下可盘点孤儿，重新备份后可重跑清理。
+
+`--restore-objects` 采用缺失补齐。先验证全部归档内容和所有已有对象，已有对象必须与归档 SHA-256 一致，再补回缺失对象并逐个读回验证。中断后可重跑。包中的 SQL 用于清理前覆盖核验，需要恢复匹配的业务元数据时按整站恢复流程处理配套快照。整站恢复入口会识别此类包并提示使用原件恢复入口。维持原部署的 endpoint、bucket 与存储根路径，完成后核验原文、引用和新上传。
+
+对象、备份、上传临时文件与 SQLite 分别使用本文对应维护入口，共享宿主维护锁。会话历史、计数和反思投递容量及后台过期规则见 [记忆可靠性](MEMORY_RELIABILITY.md#session-history-delivery)。OCR 使用内存管道，旧残片按下一节的审核清单处理。
 
 ## 上传临时文件回收
 
@@ -97,7 +110,27 @@ python scripts/maintain_uploads.py --container mneme-python-agent-1 --hours 24 -
 
 工具只扫描 `UPLOAD_DIR/.mneme-staging` 的直接子文件，回收严格匹配受管名称、超过保留期的普通文件；保留近期文件、未知文件和子目录，不递归。链接、硬链接、Windows junction、盘点后变更或目录错误会使执行失败。执行前验证全部候选，再逐文件重验；部分文件删除后遇到故障则报告失败，可重新计划并重跑。执行使用宿主维护锁、实际镜像和挂载，并拒绝运行中的同项目写入者或共享目录容器；禁止维护期间手工启动服务或写入目录。
 
-该目录专供可丢弃的异步上传副本，不能放原件或引用型备份。此工具不删除业务版本和持久任务原件，无须用整站备份证明这些临时副本的可丢弃性；业务原件留存仍遵循上一节的备份门禁。更早版本的系统临时目录残片、旧 OCR 文件不在此工具范围，无法确认归属时保留。保留期本身不证明任务已结束，因此不提供在线自动执行。
+该目录专供可丢弃的异步上传副本，不能放原件或引用型备份。此工具不删除业务版本和持久任务原件，无须用整站备份证明这些临时副本的可丢弃性；业务原件留存仍遵循上一节的备份门禁。保留期本身需要结合停写和归属审核使用。
+
+旧上传/OCR 残片采用审核清单。先根据旧部署、任务记录和文件摘要确认归属，逐项记录相对路径与 SHA-256，无法确认的文件继续保留。将实际旧目录以可写持久卷挂载到待维护 Agent，使用 `--legacy-root` 指定容器中的目录。恢复目录须预先创建，独立于源目录并有足够空间。
+
+```json
+[{"path":"old-ocr/page-1.png","sha256":"<实际64位小写SHA-256>"}]
+```
+
+```powershell
+python scripts/maintain_uploads.py --container mneme-python-agent-1 --legacy-root /data/legacy-temp --legacy-manifest reviewed-legacy.json --recovery-dir backups/legacy-originals
+# 停止全部 Gateway、Agent 与共享挂载写入者，核对计划后追加 --apply。
+python scripts/maintain_uploads.py --container mneme-python-agent-1 --legacy-root /data/legacy-temp --legacy-manifest reviewed-legacy.json --recovery-dir backups/legacy-originals --apply
+```
+
+工具验证整份清单，保留近期文件。执行时先复制全部候选到摘要命名的恢复文件，fsync 后逐个重验源文件与副本，再移除源文件。清单外文件继续保留，链接、硬链接、路径越界和内容变化会拒绝执行。部分失败后可重跑，已经移除的源文件必须有正确恢复副本。恢复时按清单路径从对应摘要副本复制回原目录，并核对 SHA-256。恢复副本应按运维备份策略加密保存及到期审核。
+
+## SQLite 与 WAL 维护
+
+`python scripts/maintain_sqlite.py --container mneme-python-agent-1` 读取实际 Agent 后端、镜像及挂载并输出计划。保留匹配的已验证恢复组，停止全部 Gateway、Agent 及共享目录写入者后追加 `--apply`。工具持有与备份、恢复及其他维护相同的宿主锁。SQLite 辅助后端维护 generations、memory_versions、traces、privacy 和 lexical，MySQL 辅助后端维护本地 lexical。
+
+worker 在数据库关闭业务写入后运行 `quick_check`、逻辑内容指纹核对、`wal_checkpoint(TRUNCATE)`、FTS optimize/完整性检查及 VACUUM，结束后重读逻辑内容。WAL 由 SQLite 正规检查点处理。忙读者、缺失库、链接或部分失败返回失败，修复原因后可重跑。测试覆盖真实崩溃 WAL、忙读者、FTS、部分失败和共享锁；完成后按原依赖顺序重启并核验业务。
 
 ## 整站恢复验收
 

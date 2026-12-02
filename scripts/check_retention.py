@@ -67,34 +67,20 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('user', type=int)
     parser.add_argument('document', type=int)
+    parser.add_argument('--container', help='Exact Gateway container for an isolated QA stack')
     args = parser.parse_args()
     if os.getenv('MNEME_REAL_E2E') != 'true' or min(args.user, args.document) < 1:
         raise ValueError('real_qa_only')
-    gateway_ids = retention.docker('ps', '--filter', 'label=com.docker.compose.service=java-gateway', '-q').split()
+    gateway_ids = [args.container] if args.container else retention.docker('ps', '--filter', 'label=com.docker.compose.service=java-gateway', '-q').split()
     if len(gateway_ids) != 1:
         raise ValueError('ambiguous_gateway')
     gateway = json.loads(retention.docker('inspect', gateway_ids[0]))[0]
     project, env, stores, _ = retention.target_config(gateway)
-    if env.get('STORAGE_BACKEND', 'local').lower() != 'local':
-        # The remote deployment intentionally supports inventory only until its
-        # recovery set can prove coverage of every object. Do not fake local QA.
-        result = subprocess.run([sys.executable, str(Path(retention.__file__)), '--container', gateway['Id']],
-                                capture_output=True, text=True, check=True, timeout=120)
-        if json.loads(result.stdout)['status'] != 'planned':
-            raise ValueError('remote_inventory_failed')
-        try:
-            retention.verify_recovery(backup, Path('unused'), gateway, env, stores)
-        except ValueError as error:
-            if str(error) != 'remote_recovery_coverage_not_verified':
-                raise
-        else:
-            raise ValueError('remote_deletion_not_blocked')
-        print(json.dumps({'status': 'remote_read_only'}))
-        return
+    remote = env.get('STORAGE_BACKEND', 'local').lower() == 's3'
     ids = retention.docker('ps', '--filter', f'label=com.docker.compose.project={project}', '-q').split()
     peers = json.loads(retention.docker('inspect', *ids))
     mysql = [peer for peer in peers if peer['Config']['Labels'].get('com.docker.compose.service') == 'mysql']
-    if len(mysql) != 1 or retention.mounted_paths(gateway, stores) != [retention.source_path(str(backup.DATA_SOURCES['payload/data/files']))]:
+    if len(mysql) != 1 or (not remote and retention.mounted_paths(gateway, stores) != [retention.source_path(str(backup.DATA_SOURCES['payload/data/files']))]):
         raise ValueError('unexpected_deployment')
 
     def sql(query):
@@ -109,6 +95,10 @@ def run():
     root = backup.DATA_SOURCES['payload/data/files']
     paths = []
     for _, location in rows:
+        if remote:
+            if not location.startswith(f"s3://{env.get('OBJECT_STORAGE_BUCKET', 'mneme')}/users/{args.user}/knowledge/"):
+                raise ValueError('unexpected_qa_original')
+            continue
         relative = Path(location).relative_to(stores['files'])
         path = root / relative
         if not path.is_file() or relative.parts[0] != str(args.user):
@@ -148,19 +138,27 @@ def run():
                 os.utime(path, (946684800, 946684800))
             before = sql(f'SELECT COUNT(*) FROM knowledge_document_version WHERE document_id!={args.document};')
             plan = maintain()
-            if plan['versions'] != 7 or plan['objects'] != 7 or plan['caches'] != 0:
+            if plan['versions'] != 7 or plan['objects'] != (0 if remote else 7) or plan['caches'] != 0:
                 raise ValueError('unexpected_qa_plan: ' + json.dumps(plan))
             if not all(path.exists() for path in paths):
                 raise ValueError('plan_mutated_originals')
 
-            archive = capture_recovery(mysql[0], root, folder)
+            archive = folder / 'recovery.tar.gz'
+            if remote:
+                maintain('--capture-recovery', str(archive))
+            else:
+                archive = capture_recovery(mysql[0], root, folder)
             receipt = maintain('--apply', '--recovery-archive', str(archive))
             if receipt != plan | {'status': 'completed'}:
                 raise ValueError('apply_differs_from_plan')
             # Metadata changed: an old SQL snapshot must no longer authorize a
             # second destructive operation, even when the next plan is empty.
             maintain('--apply', '--recovery-archive', str(archive), success=False)
-            archive = capture_recovery(mysql[0], root, folder / 'second')
+            if remote:
+                archive = folder / 'second.tar.gz'
+                maintain('--capture-recovery', str(archive))
+            else:
+                archive = capture_recovery(mysql[0], root, folder / 'second')
             repeat = maintain('--apply', '--recovery-archive', str(archive))
             if any(repeat[key] for key in ('versions', 'tasks', 'objects', 'caches', 'bytes')):
                 raise ValueError('maintenance_not_idempotent')
@@ -168,7 +166,7 @@ def run():
                 raise ValueError('other_account_versions_changed')
             if sql(f'SELECT GROUP_CONCAT(version_number ORDER BY version_number) FROM knowledge_document_version WHERE document_id={args.document};') != '1,2,10,11':
                 raise ValueError('protected_versions_changed')
-            if [path.exists() for path in paths] != [True, True, False, False, False, False, False, False, False, True, True]:
+            if not remote and [path.exists() for path in paths] != [True, True, False, False, False, False, False, False, False, True, True]:
                 raise ValueError('original_file_sweep_failed')
             print(json.dumps(receipt))
         finally:

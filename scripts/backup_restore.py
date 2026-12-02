@@ -231,7 +231,18 @@ def capture_snapshot(compose_files: list[str], staging: Path, archive: Path) -> 
         capture=True,
     )
     (payload / "mysql.sql").write_bytes(dump.stdout)
-    history = run_compose(
+    metadata = snapshot_metadata(compose_files)
+    for archive_path, source in DATA_SOURCES.items():
+        copy_tree(source, staging / archive_path)
+    manifest = create_archive(staging, archive, metadata)
+    archive.chmod(0o600)
+    verify_archive(archive)
+    return manifest
+
+
+def snapshot_metadata(compose_files, runner=None):
+    runner = runner or run_compose
+    history = runner(
         compose_files, "exec", "-T", "mysql", "sh", "-c",
         'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --batch --skip-column-names "$MYSQL_DATABASE" -e "SELECT version,checksum,success,script FROM flyway_schema_history WHERE type=\'SQL\' ORDER BY installed_rank"',
         capture=True,
@@ -250,7 +261,7 @@ def capture_snapshot(compose_files: list[str], staging: Path, archive: Path) -> 
     metadata = {"application_schema_max": max(item["version"] for item in migrations),
                 "flyway_schema_history": migrations, "schema_history_format": 1}
     if metadata["application_schema_max"] >= 25:
-        versions = run_compose(
+        versions = runner(
             compose_files, "exec", "-T", "mysql", "sh", "-c",
             'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --batch --skip-column-names "$MYSQL_DATABASE" -e "SELECT DISTINCT key_version FROM user_model_config ORDER BY key_version"',
             capture=True,
@@ -260,12 +271,7 @@ def capture_snapshot(compose_files: list[str], staging: Path, archive: Path) -> 
         required = ["legacy-v1"]
     metadata["model_config_keys"] = {"required_versions": required}
     validate_restore_schema({"metadata": metadata})
-    for archive_path, source in DATA_SOURCES.items():
-        copy_tree(source, staging / archive_path)
-    manifest = create_archive(staging, archive, metadata)
-    archive.chmod(0o600)
-    verify_archive(archive)
-    return manifest
+    return metadata
 
 
 def supported_schema_version() -> int:
@@ -679,6 +685,8 @@ def _restore(args: argparse.Namespace) -> int:
         raise BackupError("restore overwrites current data; pass --yes to confirm")
     archive = Path(args.archive).resolve()
     manifest = verify_archive(archive)
+    if manifest.get("metadata", {}).get("scope") == "retention-originals":
+        raise BackupError("use maintain_retention --restore-objects for this original-file recovery bundle")
     validate_restore_schema(manifest)
     validate_restore_model_keys(manifest, args.compose_file)
     try:

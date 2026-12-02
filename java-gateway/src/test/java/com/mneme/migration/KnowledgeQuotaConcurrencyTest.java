@@ -284,8 +284,40 @@ class KnowledgeQuotaConcurrencyTest {
     }
 
     @Test void offlineRetentionAfterTenReplacementsProtectsActiveRetryPinnedAndHighestVersions() throws Exception {
+        checkRetention(new ObjectStorageService("local", root.toString(), "", "", "", "mneme"), false);
+    }
+
+    @Test void realS3RetentionAndRecoveryAfterTenReplacements() throws Exception {
+        try (var s3 = new org.testcontainers.containers.GenericContainer<>("ghcr.io/rustfs/rustfs:1.0.0")
+                .withEnv("RUSTFS_ACCESS_KEY", "retention-test").withEnv("RUSTFS_SECRET_KEY", "retention-test-secret")
+                .withEnv("RUSTFS_VOLUMES", "/data").withEnv("RUSTFS_ADDRESS", "0.0.0.0:9000")
+                .withEnv("RUSTFS_UNSAFE_BYPASS_DISK_CHECK", "true").withExposedPorts(9000)
+                .waitingFor(org.testcontainers.containers.wait.strategy.Wait.forHttp("/health").forPort(9000))) {
+            s3.start();
+            var storage = new ObjectStorageService("s3", root.toString(),
+                "http://" + s3.getHost() + ":" + s3.getMappedPort(9000), "retention-test", "retention-test-secret", "mneme", false);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!storage.ready()) {
+                if (System.nanoTime() >= deadline) {
+                    // Bucket absence is a successful S3/IAM response too.
+                    throw new IllegalStateException("S3 readiness failed");
+                }
+                try {
+                    var client = io.minio.MinioClient.builder().endpoint("http://" + s3.getHost() + ":" + s3.getMappedPort(9000))
+                        .credentials("retention-test", "retention-test-secret").build();
+                    client.makeBucket(io.minio.MakeBucketArgs.builder().bucket("mneme").build());
+                } catch (io.minio.errors.InvalidResponseException initializing) {
+                    if (!initializing.getMessage().contains("503")) throw initializing;
+                    Thread.sleep(200);
+                }
+            }
+            checkRetention(storage, true);
+        }
+    }
+
+    private void checkRetention(ObjectStorageService storage, boolean remote) throws Exception {
         long user = user();
-        var service = service(null, 10);
+        var service = service(null, 10, storage);
         long kb = service.createKb(user, "Retention", "").getId();
         var document = service.uploadDocument(user, kb, file(100));
         finish(document);
@@ -294,7 +326,7 @@ class KnowledgeQuotaConcurrencyTest {
             finish(document);
         }
         var locations = jdbc.queryForList("SELECT file_path FROM knowledge_document_version WHERE document_id=? ORDER BY version_number", String.class, document.getId());
-        for (String location : locations) Files.setLastModifiedTime(Path.of(location),
+        if (!remote) for (String location : locations) Files.setLastModifiedTime(Path.of(location),
             java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-01-01T00:00:00Z")));
         service.restoreDocumentVersion(user, document.getId(), 1);
         finish(document);
@@ -308,31 +340,45 @@ class KnowledgeQuotaConcurrencyTest {
         Files.writeString(oldOrphan, "failed upload");
         Files.setLastModifiedTime(oldOrphan, java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-01-01T00:00:00Z")));
         Files.writeString(freshOrphan, "still within grace");
+        var now = java.time.Instant.now().plus(java.time.Duration.ofDays(remote ? 365 : 0));
+        Files.setLastModifiedTime(freshOrphan, java.nio.file.attribute.FileTime.from(now));
+        String orphanLocation = remote ? storage.persist(oldOrphan, user, kb, oldOrphan.getFileName().toString()) : oldOrphan.toString();
         Path unknown = root.resolve("operator-notes.txt");
         Files.writeString(unknown, "never manage unknown files");
         Path cache = root.resolve(".object-cache/" + "a".repeat(24) + "-copy.txt");
         Files.createDirectories(cache.getParent());
         Files.writeString(cache, "derived cache");
-        var storage = new ObjectStorageService("local", root.toString(), "", "", "", "mneme");
         var retention = new StorageRetention(jdbc, storage);
         var policy = new StorageRetention.Policy(2, 30, 30, 24, 24, 0, java.util.Set.of(locations.get(2)));
-        var plan = retention.run(policy, false, java.time.Instant.now());
+        Path recovery = Files.createDirectory(root.resolve("recovery"));
+        var recoveryService = new com.mneme.service.StorageRecovery(storage);
+        recoveryService.run("export", recovery);
+        recoveryService.run("verify", recovery);
+        var plan = retention.run(policy, false, now);
         assertThat(plan.status()).isEqualTo("planned");
         assertThat(plan.versions()).isEqualTo(6);
         assertThat(Files.exists(oldOrphan)).isTrue();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_document_version WHERE document_id=?", Long.class, document.getId())).isEqualTo(11);
-        var receipt = retention.run(policy, true, java.time.Instant.now());
-        assertThat(receipt.versions()).isEqualTo(6);
-        assertThat(receipt.caches()).isEqualTo(1);
+        var failing = spy(storage);
+        doThrow(new IllegalStateException("injected delete failure")).when(failing).deleteRetentionObject(any());
+        assertThatThrownBy(() -> new StorageRetention(jdbc, failing).run(policy, true, now)).isInstanceOf(IllegalStateException.class);
+        // Metadata committed before the failed external delete. Rerun discovers the orphan.
+        var receipt = retention.run(policy, true, now);
+        assertThat(receipt.versions()).isZero();
+        assertThat(receipt.caches()).isGreaterThanOrEqualTo(1);
         assertThat(Files.exists(oldOrphan)).isFalse();
+        assertThat(storage.originalExists(orphanLocation)).isFalse();
         assertThat(Files.exists(cache)).isFalse();
         assertThat(Files.exists(freshOrphan)).isTrue();
         assertThat(Files.readString(unknown)).isEqualTo("never manage unknown files");
         assertThat(jdbc.queryForList("SELECT version_number FROM knowledge_document_version WHERE document_id=? ORDER BY version_number", Integer.class, document.getId())).containsExactly(1, 2, 3, 10, 11);
-        for (int i : List.of(0, 1, 2, 9, 10)) assertThat(Files.exists(Path.of(locations.get(i)))).isTrue();
-        for (int i = 3; i < 9; i++) assertThat(Files.exists(Path.of(locations.get(i)))).isFalse();
+        for (int i : List.of(0, 1, 2, 9, 10)) assertThat(storage.originalExists(locations.get(i))).isTrue();
+        for (int i = 3; i < 9; i++) assertThat(storage.originalExists(locations.get(i))).isFalse();
         assertThat(jdbc.queryForObject("SELECT status FROM processing_task WHERE task_id=?", String.class, retryId)).isEqualTo("failed");
-        assertThat(retention.run(policy, true, java.time.Instant.now()).objects()).isZero();
+        assertThat(retention.run(policy, true, now).objects()).isZero();
+        recoveryService.run("restore", recovery);
+        recoveryService.run("restore", recovery);
+        for (String location : locations) assertThat(storage.originalExists(location)).isTrue();
         service.replaceDocument(user, document.getId(), file(100));
         assertThat(jdbc.queryForObject("SELECT MAX(version_number) FROM knowledge_document_version WHERE document_id=?", Integer.class, document.getId())).isEqualTo(12);
     }
@@ -408,6 +454,10 @@ class KnowledgeQuotaConcurrencyTest {
     }
 
     private KnowledgeService service(ProcessingTaskMapper tasks, int kbLimit) throws Exception {
+        return service(tasks, kbLimit, new ObjectStorageService("local", root.toString(), "", "", "", "mneme"));
+    }
+
+    private KnowledgeService service(ProcessingTaskMapper tasks, int kbLimit, ObjectStorageService storage) throws Exception {
         var configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.addMapper(KnowledgeBaseMapper.class);
@@ -417,7 +467,6 @@ class KnowledgeQuotaConcurrencyTest {
         factory.setDataSource(source);
         factory.setConfiguration(configuration);
         var session = new SqlSessionTemplate(factory.getObject());
-        var storage = new ObjectStorageService("local", root.toString(), "", "", "", "mneme");
         var target = new KnowledgeService(session.getMapper(KnowledgeBaseMapper.class),
             session.getMapper(KnowledgeDocumentMapper.class), tasks == null ? session.getMapper(ProcessingTaskMapper.class) : tasks,
             new ObjectMapper(), jdbc, storage, quotas(kbLimit),

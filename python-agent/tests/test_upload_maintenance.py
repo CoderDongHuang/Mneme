@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -194,3 +195,64 @@ def test_host_rejects_unmounted_and_ambiguous_paths(path):
     info["Mounts"].append({"Source": "/readonly", "Destination": "/app/data/uploads", "RW": False})
     with pytest.raises(ValueError):
         host.config(info)
+
+
+def test_reviewed_legacy_cleanup_requires_exact_bytes_and_preserves_recoverable_copies(tmp_path):
+    root = tmp_path / 'uploads'
+    root.mkdir()
+    recovery = tmp_path / 'recovery'
+    recovery.mkdir()
+    old, changed, unknown = [root / name for name in ('tmp-old.pdf', 'tmp-changed.txt', 'unknown.txt')]
+    for path in (old, changed, unknown):
+        path.write_bytes(b'private original')
+        os.utime(path, (NOW - 90000,) * 2)
+    digest = hashlib.sha256(old.read_bytes()).hexdigest()
+    manifest = [{'path': path.name, 'sha256': digest} for path in (old, changed)]
+    changed.write_bytes(b'changed')
+    with pytest.raises(ValueError, match='legacy_file_changed'):
+        maintenance.collect_legacy(root, manifest, recovery, apply=True, now=NOW)
+    assert old.exists() and not list(recovery.iterdir())
+    changed.write_bytes(b'private original')
+    os.utime(changed, (NOW - 90000,) * 2)
+    assert maintenance.collect_legacy(root, manifest, recovery, now=NOW)['files'] == 2
+    assert maintenance.collect_legacy(root, manifest, recovery, apply=True, now=NOW)['files'] == 2
+    assert not old.exists() and not changed.exists() and unknown.exists()
+    assert (recovery / digest).read_bytes() == b'private original'
+    assert maintenance.collect_legacy(root, manifest, recovery, apply=True, now=NOW)['files'] == 0
+
+
+@pytest.mark.parametrize('path', ['../original', '/outside', 'a/../b', 'a\\b', 'C:/outside', '.', None])
+def test_legacy_manifest_rejects_ambiguous_paths(tmp_path, path):
+    root = tmp_path / 'uploads'
+    root.mkdir()
+    recovery = tmp_path / 'recovery'
+    recovery.mkdir()
+    with pytest.raises(ValueError):
+        maintenance.collect_legacy(root, [{'path': path, 'sha256': 'a' * 64}], recovery)
+
+
+def test_explicit_legacy_root_must_use_the_actual_agents_writable_mount():
+    host = host_script()
+    info = target()
+    _, root, stores = host.config(info, '/app/data/old-ocr')
+    assert root == '/app/data/old-ocr' and stores == {'uploads': root}
+    with pytest.raises(ValueError, match='writable_mount'):
+        host.config(info, '/tmp/old-ocr')
+    with pytest.raises(ValueError, match='invalid_upload'):
+        host.config(info, '/app/data/../old-ocr')
+
+
+def test_legacy_hash_read_can_update_atime_without_invalidating_the_source(tmp_path):
+    root = tmp_path / 'legacy'
+    root.mkdir()
+    recovery = tmp_path / 'recovery'
+    recovery.mkdir()
+    path = root / 'old-page.png'
+    content = b'legacy-ocr-original'
+    path.write_bytes(content)
+    os.utime(path, (1, NOW - 90000))
+    digest = hashlib.sha256(content).hexdigest()
+    result = maintenance.collect_legacy(root, [{'path': path.name, 'sha256': digest}],
+                                        recovery, apply=True, now=NOW)
+    assert result['files'] == 1 and not path.exists()
+    assert (recovery / digest).read_bytes() == content

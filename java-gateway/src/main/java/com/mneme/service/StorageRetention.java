@@ -98,6 +98,8 @@ public final class StorageRetention {
             }
         }
         if (apply) {
+            for (var item : objects) storage.verifyRetentionObject(item);
+            for (var item : caches) storage.verifyRetentionObject(item);
             new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(jdbc.getDataSource())))
                 .executeWithoutResult(status -> {
                     for (Task task : removableTasks) {
@@ -112,8 +114,8 @@ public final class StorageRetention {
                     }
                 });
             // Commit metadata first: a failed object deletion remains an observable orphan.
-            for (var item : objects) storage.delete(item.location());
-            for (var item : caches) storage.delete(item.location());
+            for (var item : objects) storage.deleteRetentionObject(item);
+            for (var item : caches) storage.deleteRetentionObject(item);
         }
         long bytes = java.util.stream.Stream.concat(objects.stream(), caches.stream())
             .mapToLong(ObjectStorageService.RetentionObject::bytes).sum();

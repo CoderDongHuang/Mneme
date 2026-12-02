@@ -118,4 +118,19 @@ class ObjectStorageReadbackTest {
         assertThat(storage.countLocation(nested.resolve("absent.txt").toString())).isZero();
         assertThatThrownBy(() -> storage.countLocation(root.resolve("../outside.txt").toString())).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test void rejectedS3UploadRemovesLocalStagingAndNextUploadSucceeds() throws Exception {
+        var storage = storage();
+        var forbidden = MinioClient.builder().endpoint(endpoint()).credentials(ACCESS, "wrong-test-secret").build();
+        ReflectionTestUtils.setField(storage, "minio", forbidden);
+        var files = new KnowledgeFileService(storage, root.toString());
+        var upload = new org.springframework.mock.web.MockMultipartFile("file", "qa.txt", "text/plain", "QA".getBytes());
+        assertThatThrownBy(() -> files.store(123L, 3L, "qa.txt", upload)).isInstanceOf(IllegalStateException.class);
+        try (var paths = Files.walk(root)) { assertThat(paths.filter(Files::isRegularFile).count()).isZero(); }
+        ReflectionTestUtils.setField(storage, "minio", MinioClient.builder().endpoint(endpoint()).credentials(ACCESS, SECRET).build());
+        var saved = files.store(123L, 3L, "qa.txt", upload);
+        files.complete(saved);
+        assertThat(storage.countLocation(saved.location())).isEqualTo(1);
+        files.discard(saved);
+    }
 }

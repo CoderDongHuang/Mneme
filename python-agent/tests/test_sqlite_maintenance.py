@@ -198,3 +198,29 @@ def test_linux_sources_preserve_case_but_windows_sources_share_guard():
     host = host_script()
     assert host.source_path('/Data/private') != host.source_path('/data/private')
     assert host.source_path('D:\\Mneme\\data') == host.source_path('d:/mneme/DATA')
+
+
+def test_sqlite_host_holds_shared_backup_lock_before_inspection(monkeypatch):
+    from scripts import backup_restore
+    host = host_script()
+    from contextlib import contextmanager
+    held = []
+
+    @contextmanager
+    def operation_lock():
+        held.append(True)
+        try:
+            yield
+        finally:
+            held.pop()
+
+    def maintain(_args):
+        assert held == [True]
+        return 0
+
+    # The script's direct-import fallback and package import share this stub.
+    monkeypatch.setitem(sys.modules, 'backup_restore', backup_restore)
+    monkeypatch.setattr(backup_restore, 'operation_lock', operation_lock)
+    monkeypatch.setattr(host, 'maintain', maintain)
+    monkeypatch.setattr(sys, 'argv', ['maintain_sqlite.py', '--apply'])
+    assert host.main() == 0 and not held

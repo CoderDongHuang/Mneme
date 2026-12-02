@@ -28,6 +28,7 @@ ENVIRONMENT = frozenset({
 DEFAULT_POLICY = {'versions': 10, 'version_days': 30, 'task_days': 30,
                   'orphan_hours': 24, 'cache_hours': 24, 'cache_bytes': 1073741824,
                   'pinned_locations': []}
+RECOVERY_PREFIX = 'payload/data/files/.retention-recovery'
 
 
 def policy_file(path):
@@ -86,15 +87,23 @@ def check_writers(project, target, containers, stores, env):
                 raise ValueError('another_object_storage_writer')
 
 
-def execute(info, env, network, policy, apply):
+def worker_command(info, env, network, writable):
     command = ['docker', 'run', '--rm', '-i', '--read-only', '--tmpfs', '/tmp',
-               '--network', network, '--volumes-from', info['Id'] + ('' if apply else ':ro'),
+               '--network', network, '--volumes-from', info['Id'] + ('' if writable else ':ro'),
                '--workdir', info['Config'].get('WorkingDir') or '/app']
     for name in sorted(env):
         command.extend(['--env', name])  # Secret values never appear in argv.
-    command += ['--entrypoint', 'java', info['Image'],
+    return command
+
+
+def java_entrypoint(info):
+    return ['--entrypoint', 'java', info['Image'],
                 '-Dloader.main=com.mneme.maintenance.RetentionMain', '-cp', '/app/app.jar',
                 'org.springframework.boot.loader.launch.PropertiesLauncher']
+
+
+def execute(info, env, network, policy, apply):
+    command = worker_command(info, env, network, apply) + java_entrypoint(info)
     if apply:
         command += ['--apply', '--offline']
     result = subprocess.run(command, input=json.dumps(policy), env=os.environ | env,
@@ -108,15 +117,66 @@ def execute(info, env, network, policy, apply):
     return receipt
 
 
+def recovery_worker(info, env, network, directory, mode):
+    command = worker_command(info, env, network, mode == 'restore')
+    command += ['--mount', f'type=bind,source={directory.resolve()},target=/recovery' + (',readonly' if mode != 'export' else '')]
+    command += java_entrypoint(info) + ['--' + mode, '--offline']
+    result = subprocess.run(command, input='{}', env=os.environ | env,
+                            capture_output=True, text=True, encoding='utf-8')
+    receipt = json.loads(result.stdout)
+    status = {'export': 'exported', 'verify': 'verified', 'restore': 'restored'}[mode]
+    if (result.returncode or not isinstance(receipt, dict) or set(receipt) != {'status', 'objects'}
+            or receipt['status'] != status or type(receipt['objects']) is not int or receipt['objects'] < 0):
+        raise ValueError('recovery_worker_failed')
+    return receipt
+
+
+def capture_recovery(backup, archive, info, env, network):
+    mysql = database_target(info, env)
+
+    def runner(_files, *arguments, **_options):
+        if arguments[:3] != ('exec', '-T', 'mysql'):
+            raise ValueError('unexpected_backup_operation')
+        return subprocess.run(['docker', 'exec', '-i', mysql['Id'], *arguments[3:]],
+                              capture_output=True, check=True)
+
+    with tempfile.TemporaryDirectory(prefix='mneme-retention-recovery-') as directory:
+        staging = Path(directory)
+        originals = staging / RECOVERY_PREFIX
+        originals.mkdir(parents=True)
+        recovery_worker(info, env, network, originals, 'export')
+        (staging / 'payload/mysql.sql').write_bytes(current_sql(info, env))
+        metadata = backup.snapshot_metadata([], runner=runner) | {'scope': 'retention-originals'}
+        backup.create_archive(staging, archive, metadata)
+        backup.verify_archive(archive, decrypt=True)
+    return {'status': 'captured'}
+
+
+def bundled_recovery(backup, archive, info, env, network, mode):
+    manifest = backup.verify_archive(archive)
+    backup.validate_restore_schema(manifest)
+    if manifest.get('metadata', {}).get('scope') != 'retention-originals':
+        raise ValueError('remote_recovery_bundle_required')
+    selected = {entry['path'] for entry in manifest['files']
+                if entry['path'].startswith(RECOVERY_PREFIX + '/') or entry['path'] == 'payload/mysql.sql'}
+    with tempfile.TemporaryDirectory(prefix='mneme-retention-verified-') as directory:
+        destination = Path(directory) / 'verified'
+        backup.extract_verified(archive, destination, selected_paths=selected)
+        if mode == 'verify' and normalized_dump((destination / 'payload/mysql.sql').read_bytes()) != normalized_dump(current_sql(info, env)):
+            raise ValueError('backup_database_is_not_current')
+        return recovery_worker(info, env, network, destination / RECOVERY_PREFIX, mode)
+
+
 def verify_recovery(backup, archive, info, env, stores):
-    # Remote objects are not included in an ordinary host file archive. Do not
-    # mistake a valid SQL archive for proof that S3 originals can be recovered.
+    manifest = backup.verify_archive(archive)
+    if manifest.get('metadata', {}).get('scope') == 'retention-originals':
+        _, _, _, network = target_config(info)
+        return bundled_recovery(backup, archive, info, env, network, 'verify')
     if env.get('STORAGE_BACKEND', 'local').lower() != 'local':
-        raise ValueError('remote_recovery_coverage_not_verified')
+        raise ValueError('remote_recovery_bundle_required')
     root = backup.DATA_SOURCES['payload/data/files']
     if mounted_paths(info, stores) != [source_path(str(root))]:
         raise ValueError('backup_does_not_cover_deployed_storage')
-    manifest = backup.verify_archive(archive)
     backup.validate_restore_schema(manifest)
     entries = {entry['path']: entry for entry in manifest['files']}
     # Authenticate/decrypt only SQL, without extracting unrelated vector stores.
@@ -164,7 +224,7 @@ def normalized_dump(value):
     return re.sub(rb'^-- Dump completed on [^\r\n]*(?:\r?\n|$)', b'', value, flags=re.MULTILINE)
 
 
-def current_sql(info, env):
+def database_target(info, env):
     match = re.fullmatch(r'jdbc:mysql://([^/:?]+)(?::3306)?/([A-Za-z0-9_]+)(?:\?.*)?', env['SPRING_DATASOURCE_URL'])
     if not match:
         raise ValueError('database_recovery_target_unverified')
@@ -181,6 +241,11 @@ def current_sql(info, env):
             hostname in (mysql['NetworkSettings']['Networks'][network].get('Aliases') or [])
             for network in shared_networks)):
         raise ValueError('database_recovery_target_unverified')
+    return mysql
+
+
+def current_sql(info, env):
+    mysql = database_target(info, env)
     result = subprocess.run(['docker', 'exec', '-i', mysql['Id'], 'sh', '-c',
         'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --events "$MYSQL_DATABASE"'],
         capture_output=True, check=True)
@@ -193,6 +258,8 @@ def main():
     parser.add_argument('--policy', help='JSON policy with explicit pins for reference-only backups')
     parser.add_argument('--recovery-archive', help='Verified archive covering SQL and every original; required for apply')
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--capture-recovery', help='Capture current SQL and all local/S3 originals into a new backup bundle')
+    parser.add_argument('--restore-objects', help='Restore missing originals from a bundle, verifying existing content')
     args = parser.parse_args()
     try:
         try:
@@ -203,12 +270,20 @@ def main():
             policy = policy_file(args.policy)
             info = json.loads(docker('inspect', args.container))[0]
             project, env, stores, network = target_config(info)
-            if args.apply:
-                if not args.recovery_archive:
+            if sum((args.apply, bool(args.capture_recovery), bool(args.restore_objects))) > 1:
+                raise ValueError('conflicting_operations')
+            if args.apply or args.capture_recovery or args.restore_objects:
+                if args.apply and not args.recovery_archive:
                     raise ValueError('verified_recovery_archive_required')
                 ids = docker('ps', '-q').split()
                 peers = json.loads(docker('inspect', *ids)) if ids else []
                 check_writers(project, info, peers, stores, env)
+                if args.capture_recovery:
+                    print(json.dumps(capture_recovery(backup_restore, Path(args.capture_recovery), info, env, network)))
+                    return 0
+                if args.restore_objects:
+                    print(json.dumps(bundled_recovery(backup_restore, Path(args.restore_objects), info, env, network, 'restore')))
+                    return 0
                 verify_recovery(backup_restore, Path(args.recovery_archive), info, env, stores)
             # Always recompute candidates. A previous plan is never executable input.
             print(json.dumps(execute(info, env, network, policy, args.apply)))
