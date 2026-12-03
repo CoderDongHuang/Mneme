@@ -26,6 +26,7 @@ class WorkspaceMetricsTest {
             .thenAnswer(invocation -> {
                 String sql = invocation.getArgument(0);
                 queries.add(sql);
+                if (sql.contains("learning_metric_snapshot")) return 0L;
                 if (sql.contains("AVG(")) return 2.5;
                 if (sql.contains("status='completed'")) return 1L;
                 if (sql.contains("review_count>0")) return 2L;
