@@ -6,6 +6,7 @@ from functools import lru_cache
 import jieba.posseg
 
 from app.core.config import settings
+from app.core.metrics import RETRIEVAL_REQUESTS, RETRIEVAL_FALLBACKS
 from app.core.privacy import require_cloud_processing
 from app.core.logging import setup_logger
 from app.core.telemetry import tracer
@@ -294,6 +295,7 @@ def _retrieve(user_id: str, kb_id: str, query: str, top_k: int | None = None, do
             by_query.setdefault(item.pop("query_index"), []).append(item)
         ranked_lists.extend((f"dense:{index}", items) for index, items in by_query.items())
     except Exception as error:
+        RETRIEVAL_FALLBACKS.labels("semantic_error").inc()
         logger.warning(
             "语义检索失败，使用 BM25 降级: user=%s kb=%s error=%s",
             user_id, kb_id, error,
@@ -302,6 +304,7 @@ def _retrieve(user_id: str, kb_id: str, query: str, top_k: int | None = None, do
         lexical = (_indexed_candidates(user_id, kb_id, query, pool_size) if document_ids is None
                    else _indexed_candidates(user_id, kb_id, query, pool_size, document_ids))
     except Exception as error:
+        RETRIEVAL_FALLBACKS.labels("fts_error").inc()
         logger.warning("FTS 检索失败，使用 BM25 降级: user=%s kb=%s error=%s", user_id, kb_id, error)
         lexical = []
     if lexical:
@@ -315,6 +318,7 @@ def _retrieve(user_id: str, kb_id: str, query: str, top_k: int | None = None, do
         }
         lexical = [{**item, **live[item["id"]]} for item in lexical if item["id"] in live]
     if not lexical:
+        RETRIEVAL_FALLBACKS.labels("lexical_scan").inc()
         lexical = _bm25_candidates(collection, query, pool_size)
     if lexical:
         ranked_lists.append(("bm25", lexical))
@@ -357,6 +361,11 @@ def retrieve(user_id: str, kb_id: str, query: str, top_k: int | None = None, doc
     with tracer.start_as_current_span("mneme.retrieval") as span:
         span.set_attribute("mneme.knowledge_base_id", kb_id)
         span.set_attribute("mneme.retrieval.top_k", top_k or settings.retriever_top_k)
-        results = _retrieve(user_id, kb_id, query, top_k, document_ids)
+        try:
+            results = _retrieve(user_id, kb_id, query, top_k, document_ids)
+        except Exception:
+            RETRIEVAL_REQUESTS.labels("error").inc()
+            raise
+        RETRIEVAL_REQUESTS.labels("nonempty" if results else "empty").inc()
         span.set_attribute("mneme.retrieval.result_count", len(results))
         return results

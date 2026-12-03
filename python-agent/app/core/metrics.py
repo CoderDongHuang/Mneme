@@ -1,4 +1,4 @@
-from prometheus_client import Counter, Gauge
+from prometheus_client import Counter, Gauge, Histogram
 
 
 LLM_REQUESTS = Counter(
@@ -19,6 +19,23 @@ LLM_ESTIMATED_COST = Counter(
 )
 LLM_BUDGET_BLOCKS = Counter(
     "mneme_llm_budget_blocks_total", "LLM requests rejected by the daily budget"
+)
+
+RETRIEVAL_REQUESTS = Counter(
+    "mneme_retrieval_requests_total", "Retrieval outcomes", ["outcome"]
+)
+RETRIEVAL_FALLBACKS = Counter(
+    "mneme_retrieval_fallbacks_total", "Retrieval fallback stages", ["stage"]
+)
+QA_ANSWERS = Counter(
+    "mneme_qa_answers_total", "Evidence QA validation outcomes", ["outcome"]
+)
+OCR_PAGES = Counter(
+    "mneme_ocr_pages_total", "PDF page OCR outcomes", ["outcome"]
+)
+OCR_CONFIDENCE = Histogram(
+    "mneme_ocr_page_confidence", "Mean Tesseract confidence per recognized PDF page",
+    buckets=(0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0),
 )
 
 INPUT_REJECTIONS = Counter(

@@ -1,7 +1,7 @@
 import asyncio
 import json
 from dataclasses import replace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -56,6 +56,20 @@ def test_refusal_is_allowed_without_asking_a_model_to_invent_evidence(monkeypatc
     result, invoke = run(monkeypatch, answer)
     assert result == answer
     invoke.assert_not_called()
+
+
+@pytest.mark.parametrize("answer, verdict, error, outcome", [
+    (grounding.NO_EVIDENCE_ANSWER, None, None, "no_evidence"),
+    ("Release date without a citation.", None, None, "invalid_citation"),
+    ("Release date [1].", {"checks": []}, None, "unsupported"),
+    ("Release date [1].", None, TimeoutError("private provider error"), "verification_error"),
+])
+def test_qa_metrics_capture_refusals_without_payload_labels(monkeypatch, answer, verdict, error, outcome):
+    counter = Mock()
+    monkeypatch.setattr(grounding, "QA_ANSWERS", counter)
+    run(monkeypatch, answer, verdict, error)
+    counter.labels.assert_called_once_with(outcome)
+    counter.labels.return_value.inc.assert_called_once_with()
 
 
 @pytest.mark.parametrize("stream", [False, True])

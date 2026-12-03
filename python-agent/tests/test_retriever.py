@@ -1,5 +1,7 @@
 from unittest.mock import patch
+from unittest.mock import Mock
 from dataclasses import replace
+import pytest
 from app.knowledge import retriever
 
 from app.knowledge.retriever import (
@@ -41,6 +43,23 @@ class FakeCollection:
             "metadatas": [[{"page": 2}, {"page": 1}, {"page": 3}]],
             "distances": [[0.1, 0.2, 0.3]],
         }
+
+
+@pytest.mark.parametrize("results, error, outcome", [
+    ([], None, "empty"), ([{"id": "private-document"}], None, "nonempty"),
+    (None, RuntimeError("private error"), "error"),
+])
+def test_retrieval_metrics_use_only_bounded_outcomes(monkeypatch, results, error, outcome):
+    counter = Mock()
+    monkeypatch.setattr(retriever, "RETRIEVAL_REQUESTS", counter)
+    monkeypatch.setattr(retriever, "_retrieve", Mock(return_value=results, side_effect=error))
+    if error:
+        with pytest.raises(RuntimeError):
+            retrieve("private-user", "private-kb", "private question")
+    else:
+        assert retrieve("private-user", "private-kb", "private question") == results
+    counter.labels.assert_called_once_with(outcome)
+    counter.labels.return_value.inc.assert_called_once_with()
 
 
 def test_query_rewrite_removes_polite_document_prefix():
@@ -89,6 +108,8 @@ def test_bm25_recall_scans_beyond_one_thousand_chunks_when_fts_fails(monkeypatch
                        "metadatas": [row["metadata"] for row in page]}
 
     collection = LargeCollection()
+    fallbacks = Mock()
+    monkeypatch.setattr(retriever, "RETRIEVAL_FALLBACKS", fallbacks)
     monkeypatch.setattr("app.knowledge.retriever.vector_store.get_collection", lambda *_: collection)
     monkeypatch.setattr("app.knowledge.retriever.generation_store.where", lambda *_: {"index_generation": 2})
     monkeypatch.setattr("app.knowledge.retriever._semantic_candidates", lambda *_: [])
@@ -99,6 +120,7 @@ def test_bm25_recall_scans_beyond_one_thousand_chunks_when_fts_fails(monkeypatch
 
     assert [chunk["id"] for chunk in chunks] == ["chunk-1399"]
     assert chunks[0]["metadata"]["index_generation"] == 2
+    assert [item.args for item in fallbacks.labels.call_args_list] == [("fts_error",), ("lexical_scan",)]
 
 
 def test_bm25_document_scope_is_applied_to_every_batch(monkeypatch):

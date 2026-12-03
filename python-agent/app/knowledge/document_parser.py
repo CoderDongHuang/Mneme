@@ -10,6 +10,7 @@ from langchain_core.documents import Document
 
 from app.core.config import settings
 from app.core.logging import setup_logger
+from app.core.metrics import OCR_PAGES, OCR_CONFIDENCE
 from app.knowledge.cancellation import check_cancelled, IngestionCancelled, IngestionLeaseLost
 from app.knowledge.ocr import recognize_image
 
@@ -110,6 +111,8 @@ def _parse_pdf(path: Path, source: str) -> list[Document]:
                         if str(value).strip() not in {"", "-1"} and float(value) >= 0
                     ]
                     ocr_confidence = round(sum(confidence_values) / len(confidence_values) / 100, 4) if confidence_values else None
+                    if ocr_confidence is not None:
+                        OCR_CONFIDENCE.observe(ocr_confidence)
                     for index, word in enumerate(ocr_data.get("text", [])):
                         confidence = float(ocr_data["conf"][index])
                         if not str(word).strip() or confidence < 0:
@@ -123,9 +126,11 @@ def _parse_pdf(path: Path, source: str) -> list[Document]:
                         lines = [
                             line.strip() for line in text.splitlines() if line.strip()
                         ]
+                    OCR_PAGES.labels("recognized" if ocr_text else "empty").inc()
                 except (IngestionCancelled, IngestionLeaseLost):
                     raise
                 except (ImportError, OSError, RuntimeError) as error:
+                    OCR_PAGES.labels("unavailable").inc()
                     warnings.append({"page": page_index, "code": "ocr_unavailable"})
                     logger.warning(
                         "PDF 第 %s 页 OCR 不可用，保留已提取文本: %s",
