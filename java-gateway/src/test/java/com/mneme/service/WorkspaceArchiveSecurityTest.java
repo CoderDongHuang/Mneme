@@ -18,6 +18,9 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -109,6 +112,70 @@ class WorkspaceArchiveSecurityTest {
         assertThatThrownBy(() -> service.exportArchive(1L)).isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("文档 9");
         verify(input).close();
+    }
+
+    @Test
+    void replacementDuringExportHasMatchingManifestAndCompletedReceipt() throws Exception {
+        verifyConcurrentOriginalChange(false);
+    }
+
+    @Test
+    void deletionDuringExportFailsWithoutCompletedReceipt() throws Exception {
+        verifyConcurrentOriginalChange(true);
+    }
+
+    private void verifyConcurrentOriginalChange(boolean delete) throws Exception {
+        Path original = Files.writeString(tempDir.resolve("notes.txt"), "original evidence");
+        WorkspaceService service = exportService("s3://mneme/users/1/knowledge/4/notes.txt");
+        ObjectStorageService storage = mock(ObjectStorageService.class);
+        OperationLogService operations = mock(OperationLogService.class);
+        ReflectionTestUtils.setField(service, "objectStorage", storage);
+        ReflectionTestUtils.setField(service, "operationLog", operations);
+        when(operations.newOperationId()).thenReturn("concurrent-export");
+        CountDownLatch openingOriginal = new CountDownLatch(1);
+        CountDownLatch originalChanged = new CountDownLatch(1);
+        when(storage.openOriginal(anyString())).thenAnswer(invocation -> {
+            openingOriginal.countDown();
+            if (!originalChanged.await(10, TimeUnit.SECONDS)) {
+                throw new java.io.IOException("original change did not finish");
+            }
+            return Files.newInputStream(original);
+        });
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var exported = executor.submit(() -> service.exportArchive(1L));
+            assertThat(openingOriginal.await(10, TimeUnit.SECONDS)).isTrue();
+            if (delete) {
+                Files.delete(original);
+            } else {
+                Path replacement = Files.writeString(tempDir.resolve("replacement.txt"), "replacement evidence");
+                Files.move(replacement, original, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            originalChanged.countDown();
+            if (delete) {
+                assertThatThrownBy(() -> exported.get(10, TimeUnit.SECONDS))
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                    .hasCauseInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("文档 9");
+                verify(operations).record(eq("concurrent-export"), eq(1L), eq("workspace_archive_export"),
+                    isNull(), eq("complete"), eq("failed"), any(), any(Exception.class));
+                verify(operations, never()).record(any(), any(), any(), any(), any(), eq("completed"), any(), any());
+            } else {
+                byte[] archive = exported.get(10, TimeUnit.SECONDS);
+                byte[] content = readEntryBytes(archive, "files/9/notes.txt");
+                assertThat(content).isEqualTo("replacement evidence".getBytes(StandardCharsets.UTF_8));
+                assertThat(readEntry(archive, "workspace.json").path("documents").get(0).path("sha256").asText())
+                    .isEqualTo(java.util.HexFormat.of().formatHex(
+                        java.security.MessageDigest.getInstance("SHA-256").digest(content)));
+                verify(operations).record(eq("concurrent-export"), eq(1L), eq("workspace_archive_export"),
+                    isNull(), eq("complete"), eq("completed"), any(), isNull());
+                verify(operations, never()).record(any(), any(), any(), any(), any(), eq("failed"), any(), any());
+            }
+        } finally {
+            originalChanged.countDown();
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
     @Test
