@@ -356,9 +356,21 @@ public class WorkspaceService {
     }
 
     private Map<String, Object> learningEffectMetrics(Long userId) {
-        List<Map<String, Object>> events = rows("SELECT score,success,created_at FROM learning_outcome_event WHERE user_id=? ORDER BY created_at ASC", userId);
+        List<Map<String, Object>> events = new ArrayList<>(rows("""
+            SELECT score,success,created_at FROM learning_outcome_event FORCE INDEX (idx_learning_outcome_user_time)
+            WHERE user_id=? AND created_at>=DATE_SUB(NOW(), INTERVAL 90 DAY)
+            ORDER BY created_at DESC,id DESC LIMIT 10001
+            """, userId));
+        boolean sampleLimited = events.size() > 10000;
+        if (sampleLimited) events.remove(events.size() - 1);
+        java.util.Collections.reverse(events);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("window_days", 90);
+        result.put("sample_limit", 10000);
+        result.put("sample_limited", sampleLimited);
         if (events.isEmpty()) {
-            return Map.of("observations", 0, "status", "insufficient_data", "signal", "observed_outcome");
+            result.putAll(Map.of("observations", 0, "status", "insufficient_data", "signal", "observed_outcome"));
+            return result;
         }
         double average = events.stream().mapToDouble(item -> ((Number) item.get("score")).doubleValue()).average().orElse(0);
         int split = Math.max(1, events.size() / 2);
@@ -367,7 +379,7 @@ public class WorkspaceService {
         long successful = events.stream().filter(item -> Boolean.TRUE.equals(item.get("success")) || "1".equals(String.valueOf(item.get("success")))).count();
         double retention = successful / (double) events.size();
         double multiplier = retention < 0.6 ? 0.8 : retention > 0.85 ? 1.15 : 1.0;
-        return Map.of(
+        result.putAll(Map.of(
             "observations", events.size(),
             "average_score", Math.round(average * 100.0) / 100.0,
             "early_score", Math.round(early * 100.0) / 100.0,
@@ -377,7 +389,8 @@ public class WorkspaceService {
             "review_interval_multiplier", multiplier,
             "signal", "observed_outcome",
             "status", events.size() < 4 ? "early_signal" : "calibrated"
-        );
+        ));
+        return result;
     }
 
     public List<Map<String, Object>> metricHistory(Long userId, int days) {
@@ -399,16 +412,26 @@ public class WorkspaceService {
         Map<String, Object> quizzes,
         Map<String, Object> mistakes
     ) {
+        if (count("""
+            SELECT COUNT(*) FROM learning_metric_snapshot
+            WHERE user_id=? AND snapshot_date=CURRENT_DATE
+              AND updated_at>DATE_SUB(NOW(), INTERVAL 5 MINUTE)
+            """, userId) > 0) return;
         jdbc.update("""
             INSERT INTO learning_metric_snapshot(
               user_id,snapshot_date,plan_completion_rate,review_due,reviewed_total,
               average_interval_days,quiz_average_score,quiz_attempts,mistake_cards,pending_weak_points)
             VALUES(?,CURRENT_DATE,?,?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE
-              plan_completion_rate=VALUES(plan_completion_rate),review_due=VALUES(review_due),
-              reviewed_total=VALUES(reviewed_total),average_interval_days=VALUES(average_interval_days),
-              quiz_average_score=VALUES(quiz_average_score),quiz_attempts=VALUES(quiz_attempts),
-              mistake_cards=VALUES(mistake_cards),pending_weak_points=VALUES(pending_weak_points)
+              plan_completion_rate=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(plan_completion_rate),plan_completion_rate),
+              review_due=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(review_due),review_due),
+              reviewed_total=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(reviewed_total),reviewed_total),
+              average_interval_days=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(average_interval_days),average_interval_days),
+              quiz_average_score=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(quiz_average_score),quiz_average_score),
+              quiz_attempts=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(quiz_attempts),quiz_attempts),
+              mistake_cards=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(mistake_cards),mistake_cards),
+              pending_weak_points=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),VALUES(pending_weak_points),pending_weak_points),
+              updated_at=IF(updated_at<=DATE_SUB(NOW(), INTERVAL 5 MINUTE),NOW(),updated_at)
             """,
             userId,
             plans.get("completion_rate"), reviews.get("due"), reviews.get("reviewed"),

@@ -151,7 +151,7 @@ SSE 事件：
 - `POST /workspace/tasks/{taskId}/cancel`：等待中或运行中入库任务协作取消；请求成功不等于已完成清理，轮询任务到 `cancelled`。`POST /workspace/tasks/{taskId}/retry` 重试取消任务返回新的 task_id；活动任务拒绝并发替换/重解析/删除/恢复。
 - `GET /workspace/metrics`：读取当前学习指标，并写入当天用户快照；响应同时包含近 30 天 `history`。
 - `GET /workspace/metrics/history?days=30`：读取 7 至 365 天按用户隔离的指标趋势。
-- `GET /workspace/outcomes?limit=50`：读取由真实测验得分和复习评分生成的学习效果事件；`metrics.learning_effect` 使用这些观测输出分数变化、保留率和复习间隔校准建议。
+- `GET /workspace/outcomes?limit=50`：读取由真实测验得分和复习评分生成的学习效果事件；`metrics.learning_effect` 使用最近 90 天内最新 10000 条观测，按时间及 ID 升序计算分数变化、保留率和复习间隔校准建议，返回 `window_days`、`sample_limit` 和 `sample_limited` 说明统计范围。当天快照通过数据库 `updated_at` 最多每 5 分钟刷新一次，首次读取当天创建快照，多进程共享节流；响应当前指标仍按实时数据计算。
 - 工作区 JSON/ZIP 导出和导入包含 `learning_outcomes`，迁移后保留校准历史；旧版不含该字段的导出仍可导入。
 - `GET /workspace/export/archive`：导出关系数据、文档清单和受限原文件归档。
 - `POST /workspace/import/archive`：校验 ZIP 路径、容量、清单和 SHA-256，恢复原文件并自动排队重建索引。
