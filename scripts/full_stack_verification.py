@@ -273,7 +273,8 @@ def assert_deleted(files: list[str], state: dict, operation_id: str) -> None:
         raise VerificationError(f"MySQL user data remains: {leftovers}")
     redis_value = compose(
         files, "exec", "-T", "redis", "sh", "-c",
-        'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli --no-auth-warning -e EXISTS "$1"',
+        'if [ -n "$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$REDIS_PASSWORD"; '
+        'else unset REDISCLI_AUTH; fi; exec redis-cli --no-auth-warning -e EXISTS "$1"',
         "mneme-redis-check",
         f"mneme:session:{state['session_id']}",
     ).stdout.strip()

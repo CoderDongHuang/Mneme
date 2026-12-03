@@ -42,7 +42,8 @@ def test_deleted_redis_check_authenticates_with_container_password(monkeypatch, 
 
     command.assert_called_once_with(
         [], "exec", "-T", "redis", "sh", "-c",
-        'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli --no-auth-warning -e EXISTS "$1"',
+        'if [ -n "$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$REDIS_PASSWORD"; '
+        'else unset REDISCLI_AUTH; fi; exec redis-cli --no-auth-warning -e EXISTS "$1"',
         "mneme-redis-check", "mneme:session:8",
     )
 
