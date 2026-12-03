@@ -14,6 +14,7 @@ active 提交后，另一次持锁校验清理旧 chunk。新 worker 或删除�
 
 - Qdrant 的精确、ANN 与 BM25 降级均在排名/limit 前筛选 active；FTS 命中按 active Qdrant 的正文和 metadata 重新核验。检索返回前再次核验 active。文档 chunk 预览与用户统计采用相同过滤。
 - FTS 出错时保留现有 `index_pending`、dense 可用和持久修复任务。reconciliation 在同一 generation 写锁中核验向量版本并重建 FTS，不重新生成向量。已经开始更新解析代的文档应先重试解析，再修复对应版本。
+- FTS 查询抛错或空命中时使用 BM25 扫描当前 collection 的全部 active chunks。Qdrant 使用游标分批两遍读取，先统计词频，再打分并只保留 top-K，不将整个大库原文载入内存。generation 与指定 document scope 在每一批读取前复合过滤。
 - upsert 成功而 manifest 尚未提交时进程失败，新 chunk 属于未发布数据，查询不可见；旧 active 仍可读取。重试解析分配更高代并清理此前残留。FTS 可能暂时对应未发布代，查询经 canonical 核验后使用 Qdrant BM25 降级。不能据此声称跨库原子提交。
 - 删除先持久提交文档/知识库/用户 tombstone，再在相同用户锁内物理删除并严格读回。故障可重试；已经删除的范围拒绝在途与晚到写入。tombstone 只保留范围 ID 和版本标记，用于阻止复活，不保存正文；此处不替代账号其他存储的最终删除核验。
 - 取消解析使用独立内部清理接口，持久记录暂停与已取消代的上限，并隐藏全部旧 chunk；不永久删除文档 ID。清理失败仍隐藏并可重试，旧 worker 不能继续发布。用户显式重试分配更高代，只有成功发布才解除暂停；永久删除标记始终不能由取消或重试清除。

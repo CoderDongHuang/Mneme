@@ -158,8 +158,31 @@ class VectorCollection:
     def modify(self, *, metadata):
         self.client.raw.update_collection(self.name, metadata=metadata)
 
-    def count(self):
-        return self.client.raw.count(self.name, exact=True).count
+    def count(self, where=None):
+        return self.client.raw.count(self.name, count_filter=_filter(where), exact=True).count
+
+    def iter_batches(self, *, where=None, include=None, batch_size=256):
+        if type(batch_size) is not int or batch_size < 1 or batch_size > 1000:
+            raise ValueError("Invalid vector scan batch size")
+        include = ["documents", "metadatas"] if include is None else include
+        query_filter = _filter(where)
+        cursor = None
+        while True:
+            batch, cursor = self.client.raw.scroll(
+                self.name, scroll_filter=query_filter, offset=cursor,
+                limit=batch_size, with_payload=True,
+                with_vectors="embeddings" in include,
+            )
+            if batch:
+                result = {"ids": [row.payload["id"] for row in batch]}
+                for key, payload_key in (("documents", "document"), ("metadatas", "metadata")):
+                    if key in include:
+                        result[key] = [row.payload.get(payload_key) for row in batch]
+                if "embeddings" in include:
+                    result["embeddings"] = [row.vector for row in batch]
+                yield result
+            if cursor is None:
+                break
 
     def get(self, ids=None, where=None, limit=None, offset=0, include=None):
         if limit is not None and limit < 0 or offset < 0:
