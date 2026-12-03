@@ -35,6 +35,9 @@ class WorkspaceQuizGenerationTest {
     private WorkspaceService service() throws Exception {
         var service = spy(new WorkspaceService(jdbc, mapper, remote));
         ReflectionTestUtils.setField(service, "pythonAgentUrl", "http://agent");
+        var transactions = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        ReflectionTestUtils.setField(service, "transactionManager", transactions);
         doReturn(Map.of("chunks", List.of(Map.of("content", "链式法则用于计算复合函数的导数", "metadata", Map.of()))))
             .when(service).debugRetrieval(7L, 4L, "导数", 3);
         when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(invocation -> {
@@ -50,7 +53,8 @@ class WorkspaceQuizGenerationTest {
             return 1;
         });
         when(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class)).thenReturn(21L);
-        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> List.of(saved.get()));
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation ->
+            invocation.<String>getArgument(0).contains("FOR UPDATE") ? List.of(Map.of("id", 7L)) : List.of(saved.get()));
         return service;
     }
 

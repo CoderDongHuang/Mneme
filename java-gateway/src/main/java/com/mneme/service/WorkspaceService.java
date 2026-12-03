@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -44,6 +46,9 @@ public class WorkspaceService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final RestTemplate restTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired(required = false)
     private OperationLogService operationLog;
@@ -513,7 +518,6 @@ public class WorkspaceService {
         return Map.of("status", "recorded");
     }
 
-    @Transactional
     public Map<String, Object> generateQuiz(Long userId, Map<String, Object> body) throws Exception {
         Long kbId = Long.valueOf(String.valueOf(body.get("kb_id")));
         String topic = required(body, "topic");
@@ -537,11 +541,17 @@ public class WorkspaceService {
         }
         QuizGeneration generated = generateQuestions(userId, topic, chunks);
         String title = topic + " · 知识测验";
-        jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json,generation_json) VALUES(?,?,?,?,CAST(? AS JSON),CAST(? AS JSON))",
-            userId, kbId, title, topic, mapper.writeValueAsString(generated.questions()),
-            mapper.writeValueAsString(generationMetadata(generated.source(), generated.errorCode())));
-        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        return publicQuiz(one("SELECT * FROM knowledge_quiz WHERE id=?", id));
+        String questionsJson = mapper.writeValueAsString(generated.questions());
+        String generationJson = mapper.writeValueAsString(generationMetadata(generated.source(), generated.errorCode()));
+        Map<String, Object> saved = new TransactionTemplate(transactionManager).execute(status -> {
+            one("SELECT id FROM user WHERE id=? AND status='active' FOR UPDATE", userId);
+            one("SELECT id FROM knowledge_base WHERE id=? AND user_id=? AND status='active' FOR UPDATE", kbId, userId);
+            jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json,generation_json) VALUES(?,?,?,?,CAST(? AS JSON),CAST(? AS JSON))",
+                userId, kbId, title, topic, questionsJson, generationJson);
+            Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            return one("SELECT * FROM knowledge_quiz WHERE id=? AND user_id=?", id, userId);
+        });
+        return publicQuiz(saved);
     }
 
     @Transactional
