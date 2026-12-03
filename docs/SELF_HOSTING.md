@@ -52,11 +52,11 @@ INTERNAL_SERVICE_TOKEN_PREVIOUS=
 
 默认使用本地文件存储。接入 S3/MinIO 时配置 `STORAGE_BACKEND=s3`、`OBJECT_STORAGE_ENDPOINT`、`OBJECT_STORAGE_ACCESS_KEY`、`OBJECT_STORAGE_SECRET_KEY` 和 `OBJECT_STORAGE_BUCKET`。用户对象按租户前缀隔离，`TENANT_STORAGE_QUOTA_MB` 与 `TENANT_KNOWLEDGE_BASE_QUOTA` 控制配额。
 
-配额按用户统一结算：跨知识库的上传、替换和归档导入共用数据库用户行锁，在同一事务中读取最新用量并写入。存储用量包含所有保留的文档历史版本及待删除版本；恢复现有版本不重复计费，删除完成后释放容量。知识库数量包含待删除知识库，批量导入也受数量限制。当前不自动淘汰历史版本，历史留存维护按独立策略处理，不能仅靠切换当前版本释放存储。
+配额按用户统一结算。跨知识库的上传、替换和归档导入共用数据库用户行锁，分配入口采用 READ COMMITTED 事务，并从用户资料库开始读取用量，避免不同账号的空范围间隙锁死锁。用量查询对资料库、文档和版本全部执行锁定当前读，已有外层 REPEATABLE READ 快照也能核对最新已提交用量。存储用量包含所有保留的文档历史版本及待删除版本；恢复现有版本不重复计费，删除完成后释放容量。知识库数量包含待删除知识库，批量导入也受数量限制。当前不自动淘汰历史版本，历史留存维护按独立策略处理，不能仅靠切换当前版本释放存储。
 
 多实例部署可设置 `NOTIFICATION_REDIS_ENABLED=true`，任务通知会通过 Redis Pub/Sub 低延迟广播，同时保留数据库事件轮询作为断线补偿。单机源码开发默认关闭该开关，避免 Redis 未启动时产生无意义连接。
 
-生产环境建议启用 ClamAV 内容扫描：
+生产 Compose 默认启动 ClamAV，Gateway 等待扫描健康并强制启用内容扫描及 fail-closed。直接运行 Gateway 时，`MNEME_PRODUCTION=true` 同样要求下面两项配置，否则启动失败。
 
 ```dotenv
 MALWARE_SCAN_ENABLED=true
@@ -65,7 +65,11 @@ CLAMAV_HOST=clamav
 CLAMAV_PORT=3310
 ```
 
-Compose 中的 ClamAV 使用可选 `security` profile，启动命令为 `docker compose -f docker-compose.yml -f docker-compose.selfhost.yml --profile security up -d --build`。`MALWARE_SCAN_FAIL_CLOSED=true` 会在扫描器不可用时拒绝上传；仅本地低风险开发才应使用 fail-open。
+基础与 selfhost Compose 可通过 `security` profile 启动 ClamAV，命令为 `docker compose -f docker-compose.yml -f docker-compose.selfhost.yml --profile security up -d --build`。生产覆盖文件将其加入默认服务。扫描异常、超时、签名未就绪、临时空间不足及不完整响应均返回 503，发现恶意标记返回 400。每个 Gateway 同时扫描两项，超额返回 429 和 `Retry-After`。
+
+生产扫描实例使用两条工作线程、四项队列、30 MiB 流/单文件、200 MiB 解压扫描上限及 5 秒扫描时间。超过扫描上限会触发拒绝。临时目录挂载 512 MiB tmpfs，容器限制 2 GiB 内存和两个 CPU，关闭并行签名重载以控制内存峰值，重载期间请求可按 503 重试。每进程扫描并发与扫描容器资源独立计算，多 Gateway 共用一个扫描器时还受其队列约束。官方签名保存在 `clamav-signatures` 卷并由镜像 freshclam 更新，首次下载的健康宽限为 20 分钟，公网启动应核对签名更新时间、ClamAV PONG 与实际上传拒绝回执。
+
+本轮真实引擎验收使用本机隔离环境的 Debian ClamAV 1.4.6 和官方 daily/main/bytecode 签名，覆盖 EICAR 与上传故障。实际公网目标的镜像、网络、签名新鲜度和资源余量需在该部署读回核验。
 
 在线轮换内部服务令牌时调用管理员轮换接口，并把新值持久化到部署密钥；滚动重启期间可将旧值暂存为 `INTERNAL_SERVICE_TOKEN_PREVIOUS`，全部实例切换后清空。
 

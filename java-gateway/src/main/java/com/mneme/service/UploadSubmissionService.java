@@ -5,6 +5,7 @@ import com.mneme.exception.RequestInProgressException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -22,7 +23,7 @@ public class UploadSubmissionService {
         this.knowledge = knowledge;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeDocument upload(Long user, Long kb, String requestId, MultipartFile file) {
         if (requestId == null) return knowledge.uploadDocument(user, kb, file); // legacy clients
         lock(user, kb, requestId);

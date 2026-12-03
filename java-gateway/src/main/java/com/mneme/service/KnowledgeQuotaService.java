@@ -42,12 +42,13 @@ public class KnowledgeQuotaService {
 
     /** Caller locks the owner before parent/document rows; preserve that lock order. */
     public void requireStorageCapacity(Long userId, long incomingBytes) {
-        // Include inactive versions and documents awaiting deletion in the budget.
+        // Start with the owner-scoped libraries and use current reads for every table.
+        // Allocation entry points use READ_COMMITTED to avoid empty-range gap locks.
         var sizes = jdbc.queryForList("""
             SELECT v.size_bytes
-            FROM knowledge_document_version v
-            JOIN knowledge_document d ON d.id=v.document_id
-            JOIN knowledge_base k ON k.id=d.kb_id
+            FROM knowledge_base k FORCE INDEX (idx_kb_user_id)
+            STRAIGHT_JOIN knowledge_document d ON d.kb_id=k.id
+            STRAIGHT_JOIN knowledge_document_version v ON v.document_id=d.id
             WHERE k.user_id=? FOR UPDATE
             """, Long.class, userId);
         long remaining = Math.max(1, storageQuotaMb) * 1024L * 1024L;

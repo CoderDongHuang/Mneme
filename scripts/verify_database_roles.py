@@ -28,6 +28,18 @@ def main():
                   ("docker-compose.yml", "docker-compose.selfhost.yml"), ("docker-compose.scale-ci.yml",),
                   ("docker-compose.demo.yml",)]:
         services = render(*files, env=env)
+        if "docker-compose.prod.yml" in files:
+            gateway = services["java-gateway"]
+            assert gateway["environment"]["MALWARE_SCAN_ENABLED"] == "true"
+            assert gateway["environment"]["MALWARE_SCAN_FAIL_CLOSED"] == "true"
+            assert gateway["depends_on"]["clamav"]["condition"] == "service_healthy"
+            scanner = services["clamav"]
+            assert not scanner.get("profiles")
+            assert scanner["environment"]["CLAMD_CONF_MaxThreads"] == "2"
+            assert scanner["environment"]["CLAMD_CONF_AlertExceedsMax"] == "yes"
+            assert scanner["healthcheck"]["test"] == ["CMD", "clamdcheck.sh"]
+            assert int(scanner["mem_limit"]) == 2 * 1024**3
+            assert scanner["tmpfs"] == ["/tmp/scan:size=512m,mode=1777"]
         assert services["mysql-users"]["depends_on"]["mysql"]["condition"] == "service_healthy"
         for name, service in services.items():
             if name.startswith("java-gateway"):

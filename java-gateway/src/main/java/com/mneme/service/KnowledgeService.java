@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Files;
@@ -55,7 +56,7 @@ public class KnowledgeService {
         this.versions = versions;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeBase createKb(Long userId, String name, String description) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("知识库名称不能为空");
@@ -92,7 +93,7 @@ public class KnowledgeService {
         return kb;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeDocument uploadDocument(Long userId, Long kbId, MultipartFile file) {
         quotas.lockActiveOwner(userId);
         lockOwnedActiveKb(userId, kbId);
@@ -138,7 +139,7 @@ public class KnowledgeService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeDocument replaceDocument(Long userId, Long documentId, MultipartFile file) {
         quotas.lockActiveOwner(userId);
         KnowledgeDocument document = ownedDocument(userId, documentId);
@@ -169,7 +170,7 @@ public class KnowledgeService {
         return versions.documentVersions(documentId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeDocument restoreDocumentVersion(Long userId, Long documentId, int version) {
         quotas.lockActiveOwner(userId);
         KnowledgeDocument document = ownedDocument(userId, documentId);
@@ -183,7 +184,7 @@ public class KnowledgeService {
         return document;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KnowledgeDocument importArchivedDocument(Long userId, Long kbId, String fileName, byte[] content) {
         return uploadDocument(userId, kbId, new ArchivedMultipartFile(fileName, content));
     }
