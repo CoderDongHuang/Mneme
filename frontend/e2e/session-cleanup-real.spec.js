@@ -102,16 +102,17 @@ print('late-reflection-rejected')`, entry.account.userId)).toBe('late-reflection
         expect(String(session.id)).toMatch(/^\d+$/)
         entry.sessions.push(String(session.id))
       }
-      // Reproduce stale metadata and an existing canonical session absent from it.
+      // Keep one current manifest entry and one canonical session absent from it.
       // This writes only IDs created by this test; never scans or edits other keys.
       entry.reflectionIds = JSON.parse(python(`import json,sys
 from app.memory.session_store import session_store
 from app.memory.session_persistence import session_persistence
 import app.memory.reflection_scheduler as reflection
+from app.core.time import utc_now
 user,first,missing=sys.argv[1:]
 assert all(value.isascii() and value.isdecimal() for value in (user,first,missing))
 assert session_persistence._ensure_connection()
-session_store._save(user,{first:{'last_updated':'2000-01-01T00:00:00'}})
+session_store._save(user,{first:{'last_updated':utc_now().isoformat()}})
 for value in (first,missing): session_persistence._redis.set('mneme:session:'+value,'isolated QA')
 scheduler=reflection.ReflectionScheduler(); client=scheduler._redis
 assert scheduler.record_session(user,first,'qa-turn')==1
@@ -130,6 +131,16 @@ print(json.dumps(entries))`, account.userId, ...entry.sessions))
       expect(readback(entry)).toEqual({ redis: 2, manifest: [entry.sessions[0]], reflection_keys: 5, reflection_receipts: 1, reflection_entries: 2, reflection_pending: 2 })
     }
     const [target, protectedUser] = accounts
+    // Expire only the deletion target, through the real retention implementation.
+    // The protected tenant stays current even if the minute scheduler runs.
+    expect(python(`import sys
+from app.memory.session_store import session_store
+target,first,protected=sys.argv[1:]
+session_store._save(target,{first:{'last_updated':'2000-01-01T00:00:00'}})
+assert session_store.get_sessions(target)==[]
+assert session_store.cleanup_session_ids(target)==[]
+assert len(session_store.get_sessions(protected))==1
+print('expired-target-protected-current')`, target.account.userId, target.sessions[0], protectedUser.account.userId)).toBe('expired-target-protected-current')
     expect(sessionProbe('seed', target.account.userId, protectedUser.account.userId)).toContain('PASS: session memory fence seed')
     expect(sessionProbe('race', target.account.userId, protectedUser.account.userId)).toContain('PASS: session memory fence race')
     await page.addInitScript(value => localStorage.setItem('mneme_auth', JSON.stringify(value)), protectedUser.account)
@@ -140,7 +151,13 @@ print(json.dumps(entries))`, account.userId, ...entry.sessions))
     await page.context().addCookies(await other.storageState().then(state => state.cookies))
     expect(readback(protectedUser)).toEqual({ redis: 2, manifest: [protectedUser.sessions[0]], reflection_keys: 5, reflection_receipts: 1, reflection_entries: 2, reflection_pending: 2 })
     expect(query(`SELECT COUNT(*) FROM chat_session WHERE user_id=${protectedUser.account.userId};`)).toBe('2')
+    const sessionRead = page.waitForResponse(response => response.url().endsWith('/api/v1/sessions') && response.request().method() === 'GET')
     await page.goto('/chat')
+    const sessionResponse = await sessionRead
+    expect(sessionResponse.ok()).toBe(true)
+    const sessionBody = await sessionResponse.json()
+    expect(sessionBody.code).toBe(200)
+    expect(sessionBody.data.map(session => String(session.id)).sort()).toEqual([...protectedUser.sessions].sort())
     const toggle = page.getByRole('button', { name: '切换会话栏' })
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
     await expect(page.getByRole('button', { name: /打开对话：Session cleanup QA/ })).toHaveCount(2)
