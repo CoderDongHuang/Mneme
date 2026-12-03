@@ -1,5 +1,7 @@
 @layer components {
-  .app-shell { min-height:100dvh; background:var(--mn-bg); }
+  .app-shell { position:relative; min-height:100dvh; background:var(--mn-bg); }
+  .demo-banner.is-authenticated { margin-left:var(--nav-width); }
+  @media (max-width:1100px) { .demo-banner.is-authenticated { margin-left:0; } }
   .global-nav { position:fixed; inset:0 auto 0 0; z-index:30; width:var(--nav-width); display:flex; flex-direction:column; align-items:stretch; border-right:1px solid var(--mn-border); background:var(--mn-bg); color:var(--mn-text); }
   .global-nav .brand-mark { flex:none; height:82px; padding:14px 20px; }.global-nav .brand-lockup strong { font-size:24px; }.global-nav .brand-lockup em { display:none; }
   .global-nav nav { width:100%; min-height:0; flex:1; display:flex; flex-direction:column; gap:3px; padding:10px 16px; overflow-y:auto; }.global-nav nav a { display:flex; align-items:center; min-height:43px; gap:16px; padding:9px 15px; border-radius:8px; color:var(--mn-muted); font-size:14px; font-weight:500; }.global-nav nav a:hover { color:var(--mn-text); background:var(--mn-surface-soft); }.global-nav nav a.active { color:var(--mn-accent-dark); background:var(--mn-accent-soft); }.global-nav nav a svg { flex:none; }

@@ -27,6 +27,26 @@ def test_empty_account_accepts_completed_evidence_refusal():
     ))
 
 
+def test_deleted_redis_check_authenticates_with_container_password(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    command = Mock(return_value=SimpleNamespace(stdout="0\n"))
+    monkeypatch.setattr(verification, "ROOT", tmp_path)
+    monkeypatch.setattr(verification, "compose", command)
+    monkeypatch.setattr(verification, "mysql", lambda *args: "0")
+    monkeypatch.setattr(verification, "task_status", lambda *args: ("completed", "user_delete"))
+    monkeypatch.setattr(verification, "python_state", lambda *args: {"collections": 0})
+
+    verification.assert_deleted([], {"user_id": 7, "session_id": 8}, "operation")
+
+    command.assert_called_once_with(
+        [], "exec", "-T", "redis", "sh", "-c",
+        'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli --no-auth-warning -e EXISTS "$1"',
+        "mneme-redis-check", "mneme:session:8",
+    )
+
+
 @pytest.mark.parametrize("events", [
     [("meta", {"sources": []}), ("token", {"content": "缺少证据"})],
     [("meta", {"sources": []}), ("error", {"message": "failed"}), ("done", {})],

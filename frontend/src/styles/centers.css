@@ -70,6 +70,5 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms; transition-duration: .01ms; }
 }
-.demo-banner { padding:10px 18px; text-align:center; font-size:13px; color:var(--mn-text); background:var(--mn-surface-soft); border-bottom:1px solid var(--mn-border); }
 
 }

@@ -30,6 +30,11 @@ test('无模型密钥的全新演示：账号、解析、原文引用、配置�
     return (await response.json()).data.status
   }, { timeout: 90_000 }).toBe('ready')
   await page.goto('/chat')
+  const banner = await page.getByRole('note').boundingBox()
+  const account = await page.locator('.shell-account').boundingBox()
+  expect(banner).not.toBeNull()
+  expect(account).not.toBeNull()
+  expect(account.y).toBeGreaterThanOrEqual(banner.y + banner.height)
   await page.getByPlaceholder('向忆知提问...').fill('星桥计划的核心识别码是什么？请引用资料。')
   await page.getByTitle('发送').click()
   await expect(page.locator('.message-assistant')).toContainText('原文摘录', { timeout: 45_000 })
