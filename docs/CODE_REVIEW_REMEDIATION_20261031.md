@@ -1,14 +1,16 @@
 # 源码审查整改索引
 
-更新于 2026-12-03。已复核根目录审查清单全部 27 个主项、83 条已勾选子项及 19 个 MN 拆分任务。P1 为 6 项、P2 为 14 项、P3 为 7 项，主项完成 27、未完成 0，另发布收口 1，共剩余 1。P1-01 原验收第 2 项已通过真实 QQ SMTP 和终端邮箱收件闭环，最终提交九项 CI 验证中。MN-017 已随 P3-06 完成，MN-018 已随 P3-01/P2-14/P3-04 完成。当前发布边界见 [项目状态](PROJECT_STATUS.md)。
+更新于 2026-12-03。已复核根目录审查清单全部 27 个主项、83 条已勾选子项及 19 个 MN 拆分任务。P1 为 6 项、P2 为 14 项、P3 为 7 项，主项完成 27、未完成 0，发布收口已完成，共剩余 0。P1-01 原验收第 2 项已通过真实 QQ SMTP 和终端邮箱收件闭环，PR #171 最终 HEAD `c059300` 九项 CI 全部成功并合并。MN-017 已随 P3-06 完成，MN-018 已随 P3-01/P2-14/P3-04 完成。当前发布边界见 [项目状态](PROJECT_STATUS.md)。
 
-本轮核对当前 main `157a6c9` 的实现与回归入口，并读取 #44—#170 共 127 个 PR 的 GitHub 合并记录及最终 HEAD 检查结果，均为九项成功。P3-05 的 Edge + Windows Narrator 人工验收依据为 2026-12-03 用户确认，PR #170 已于当天 12:48（Asia/Shanghai）合并。下表保留每个主项的闭环入口，具体子项与原验收条件见 [原审查清单](../Mneme-全面源码审查与优化清单-2026-10-30.md)。
+本轮核对发布基线 main `bda3f64` 的实现与回归入口，并读取 #44—#171 共 128 个 PR 的 GitHub 合并记录及最终 HEAD 检查结果，均为九项成功。P3-05 的 Edge + Windows Narrator 人工验收依据为 2026-12-03 用户确认，PR #170 已于当天 12:48（Asia/Shanghai）合并。下表保留每个主项的闭环入口，具体子项与原验收条件见 [原审查清单](../Mneme-全面源码审查与优化清单-2026-10-30.md)。
+
+发布收口的预检、匹配恢复及完整验收矩阵已完成，证据与协议演练边界见 [发布矩阵](rollout.md#release-acceptance-20261203)。
 
 ## 全部主项复核
 
 | 主项 | 已核对的实现与回归入口 | 已合并验收证据 |
 | --- | --- | --- |
-| P1-01 已完成 | Compose 邮件参数、`PasswordResetDeliveryTest`、本地桌面邮件回归及真实 QQ SMTP 终端收件重置闭环均通过，PR #171 最终提交 CI 验证中 | [#44](https://github.com/CoderDongHuang/Mneme/pull/44)、[#62](https://github.com/CoderDongHuang/Mneme/pull/62) |
+| P1-01 已完成 | Compose 邮件参数、`PasswordResetDeliveryTest`、本地桌面邮件回归及真实 QQ SMTP 终端收件重置闭环均通过，PR #171 最终 HEAD 九项 CI 成功并合并 | [#44](https://github.com/CoderDongHuang/Mneme/pull/44)、[#62](https://github.com/CoderDongHuang/Mneme/pull/62)、[#171](https://github.com/CoderDongHuang/Mneme/pull/171) |
 | P1-02 已完成 | Redis 密码、AOF 与健康检查，`scripts/verify_redis_durability.py` | [#46](https://github.com/CoderDongHuang/Mneme/pull/46) |
 | P1-03 已完成 | `ModelConfigKeys`、密钥版本及轮换脚本，`ModelConfigRotationTest` | [#49](https://github.com/CoderDongHuang/Mneme/pull/49) |
 | P1-04 已完成 | 记忆元数据日志和异常脱敏，`test_memory_log_privacy.py` | [#47](https://github.com/CoderDongHuang/Mneme/pull/47)、[#85](https://github.com/CoderDongHuang/Mneme/pull/85)、[#94](https://github.com/CoderDongHuang/Mneme/pull/94) |

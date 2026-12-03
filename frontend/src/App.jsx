@@ -28,8 +28,9 @@ function LegalLayout() {
 
 export default function App() {
   useI18n()
+  const { session } = useAuth()
   return (
-    <><div hidden={import.meta.env.VITE_DEMO_MODE !== 'true'} className="demo-banner" role="note">{t("离线演示 · 无外部模型调用 · 回答为原文摘录，推理与 AI 测验需配置模型")}</div><Suspense fallback={<p className="loading-state" role="status">{t("加载中...")}</p>}><Routes>
+    <><div hidden={import.meta.env.VITE_DEMO_MODE !== 'true'} className={session ? 'demo-banner is-authenticated' : 'demo-banner'} role="note">{t("离线演示 · 无外部模型调用 · 回答为原文摘录，推理与 AI 测验需配置模型")}</div><Suspense fallback={<p className="loading-state" role="status">{t("加载中...")}</p>}><Routes>
       <Route path="/auth" element={<AuthPage />} />
       <Route path="/legal" element={<Navigate to="/legal/terms" replace />} />
       <Route element={<LegalLayout />}><Route path="/legal/:document" element={<LegalPage />} /></Route>
