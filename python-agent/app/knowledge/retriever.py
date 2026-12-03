@@ -18,7 +18,7 @@ from app.utils.embedding import embeddings
 
 logger = setup_logger("retriever")
 RRF_K = 60
-MAX_LEXICAL_DOCUMENTS = 1000
+BM25_BATCH_SIZE = 256
 
 
 def _terms(text: str) -> list[str]:
@@ -50,50 +50,66 @@ def rewrite_queries(query: str) -> list[str]:
 
 def _bm25_candidates(collection, query: str, limit: int) -> list[dict]:
     try:
-        results = collection.get(
-            limit=MAX_LEXICAL_DOCUMENTS, include=["documents", "metadatas"]
-        )
+        if hasattr(collection, "iter_batches"):
+            batches = collection.iter_batches(include=["documents", "metadatas"], batch_size=BM25_BATCH_SIZE)
+        else:
+            results = collection.get(include=["documents", "metadatas"])
+            batches = [results]
     except Exception as error:
         logger.warning("BM25 降级检索失败: %s", error)
         return []
-    documents = results.get("documents", [])
-    tokenized = [_terms(content or "") for content in documents]
     query_terms = list(dict.fromkeys(_terms(query)))
-    if not query_terms or not tokenized:
+    if not query_terms:
         return []
-    average_length = sum(map(len, tokenized)) / max(1, len(tokenized))
-    document_frequency = Counter(
-        term for terms in tokenized for term in set(terms) if term in query_terms
-    )
-    candidates = []
-    for index, terms in enumerate(tokenized):
-        frequencies = Counter(terms)
-        score = 0.0
-        for term in query_terms:
-            frequency = frequencies[term]
-            if not frequency:
-                continue
-            frequency_docs = document_frequency[term]
-            inverse_frequency = math.log(
-                1 + (len(tokenized) - frequency_docs + 0.5) / (frequency_docs + 0.5)
-            )
-            denominator = frequency + 1.5 * (
-                0.25 + 0.75 * len(terms) / max(1.0, average_length)
-            )
-            score += inverse_frequency * frequency * 2.5 / denominator
-        if score > 0:
-            candidates.append(
-                {
-                    "id": results.get("ids", [])[index],
-                    "content": documents[index],
-                    "metadata": results.get("metadatas", [])[index] or {},
-                    "lexical_score": score,
-                }
-            )
-    candidates.sort(
-        key=lambda item: (-item["lexical_score"], str(item.get("id", "")))
-    )
-    return candidates[:limit]
+    document_frequency = Counter()
+    document_count = 0
+    total_length = 0
+    try:
+        for batch in batches:
+            for document in batch.get("documents", []):
+                terms = _terms(document or "")
+                document_count += 1
+                total_length += len(terms)
+                document_frequency.update(set(terms) & set(query_terms))
+    except Exception as error:
+        logger.warning("BM25 降级检索失败: %s", error)
+        return []
+    if not document_count:
+        return []
+
+    average_length = total_length / document_count
+    best = []
+    try:
+        batches = collection.iter_batches(include=["documents", "metadatas"], batch_size=BM25_BATCH_SIZE) if hasattr(collection, "iter_batches") else [results]
+        for batch in batches:
+            for chunk_id, document, metadata in zip(
+                batch.get("ids", []), batch.get("documents", []), batch.get("metadatas", [])
+            ):
+                terms = _terms(document or "")
+                frequencies = Counter(terms)
+                score = 0.0
+                for term in query_terms:
+                    frequency = frequencies[term]
+                    if not frequency:
+                        continue
+                    frequency_docs = document_frequency[term]
+                    inverse_frequency = math.log(
+                        1 + (document_count - frequency_docs + 0.5) / (frequency_docs + 0.5)
+                    )
+                    denominator = frequency + 1.5 * (
+                        0.25 + 0.75 * len(terms) / max(1.0, average_length)
+                    )
+                    score += inverse_frequency * frequency * 2.5 / denominator
+                if score > 0:
+                    best.append({"id": chunk_id, "content": document, "metadata": metadata or {}, "lexical_score": score})
+                    if len(best) > limit * 2:
+                        best.sort(key=lambda item: (-item["lexical_score"], str(item["id"])))
+                        del best[limit:]
+    except Exception as error:
+        logger.warning("BM25 降级检索失败: %s", error)
+        return []
+    best.sort(key=lambda item: (-item["lexical_score"], str(item["id"])))
+    return best[:limit]
 
 
 def _indexed_candidates(
@@ -282,8 +298,12 @@ def _retrieve(user_id: str, kb_id: str, query: str, top_k: int | None = None, do
             "语义检索失败，使用 BM25 降级: user=%s kb=%s error=%s",
             user_id, kb_id, error,
         )
-    lexical = (_indexed_candidates(user_id, kb_id, query, pool_size) if document_ids is None
-               else _indexed_candidates(user_id, kb_id, query, pool_size, document_ids))
+    try:
+        lexical = (_indexed_candidates(user_id, kb_id, query, pool_size) if document_ids is None
+                   else _indexed_candidates(user_id, kb_id, query, pool_size, document_ids))
+    except Exception as error:
+        logger.warning("FTS 检索失败，使用 BM25 降级: user=%s kb=%s error=%s", user_id, kb_id, error)
+        lexical = []
     if lexical:
         # SQLite is a derived index. Never trust stale content or incomplete metadata.
         canonical = collection.get(ids=[item["id"] for item in lexical], include=["documents", "metadatas"])

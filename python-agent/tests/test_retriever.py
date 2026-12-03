@@ -9,6 +9,7 @@ from app.knowledge.retriever import (
     rewrite_queries,
     _supported_candidates,
 )
+from app.knowledge.filters import DocumentScope, MetadataScope
 
 
 class FakeCollection:
@@ -55,6 +56,72 @@ def test_hybrid_rrf_promotes_lexically_relevant_result():
     assert all("score" in chunk for chunk in chunks)
     assert all("term_coverage" in chunk for chunk in chunks)
     assert chunks == sorted(chunks, key=lambda chunk: chunk["score"], reverse=True)
+
+
+def test_bm25_recall_scans_beyond_one_thousand_chunks_when_fts_fails(monkeypatch):
+    class LargeCollection:
+        def __init__(self):
+            self.rows = [
+                {"id": f"chunk-{index:04}", "content": "generic unrelated material",
+                 "metadata": {"document_id": "doc", "index_generation": 2}}
+                for index in range(1400)
+            ]
+            self.rows[-1]["content"] = "quasar target evidence 7429"
+
+        def count(self):
+            return len(self.rows)
+
+        def get(self, ids=None, **_kwargs):
+            rows = self.rows if ids is None else [row for row in self.rows if row["id"] in ids]
+            return {"ids": [row["id"] for row in rows],
+                    "documents": [row["content"] for row in rows],
+                    "metadatas": [row["metadata"] for row in rows]}
+
+        def iter_batches(self, *, where=None, include=None, batch_size=256):
+            del include
+            rows = self.rows
+            if where:
+                rows = [row for row in rows if row["metadata"].get("index_generation") == 2]
+            for start in range(0, len(rows), batch_size):
+                page = rows[start:start + batch_size]
+                yield {"ids": [row["id"] for row in page],
+                       "documents": [row["content"] for row in page],
+                       "metadatas": [row["metadata"] for row in page]}
+
+    collection = LargeCollection()
+    monkeypatch.setattr("app.knowledge.retriever.vector_store.get_collection", lambda *_: collection)
+    monkeypatch.setattr("app.knowledge.retriever.generation_store.where", lambda *_: {"index_generation": 2})
+    monkeypatch.setattr("app.knowledge.retriever._semantic_candidates", lambda *_: [])
+    monkeypatch.setattr("app.knowledge.retriever._indexed_candidates", lambda *_args, **_kwargs:
+                        (_ for _ in ()).throw(RuntimeError("controlled FTS outage")))
+
+    chunks = retrieve("u1", "kb1", "quasar", 3)
+
+    assert [chunk["id"] for chunk in chunks] == ["chunk-1399"]
+    assert chunks[0]["metadata"]["index_generation"] == 2
+
+
+def test_bm25_document_scope_is_applied_to_every_batch(monkeypatch):
+    class ScopedCollection:
+        def count(self):
+            return 2
+
+        def get(self, ids=None, **_kwargs):
+            selected = [value for value in ids or [] if value in {"allowed", "other"}]
+            return {"ids": selected, "documents": ["quasar allowed evidence"] * len(selected),
+                    "metadatas": [{"document_id": "allowed", "index_generation": 4}] * len(selected)}
+
+        def iter_batches(self, *, where=None, include=None, batch_size=256):
+            del include, batch_size
+            assert where == {"$and": [{"index_generation": 4}, {"document_id": {"$in": ["allowed"]}}]}
+            yield {"ids": ["allowed"], "documents": ["quasar allowed evidence"],
+                   "metadatas": [{"document_id": "allowed", "index_generation": 4}]}
+
+    collection = DocumentScope(MetadataScope(ScopedCollection(), {"index_generation": 4}), ["allowed"])
+
+    chunks = retriever._bm25_candidates(collection, "quasar", 3)
+
+    assert [chunk["id"] for chunk in chunks] == ["allowed"]
 
 
 def test_empty_query_does_not_search():

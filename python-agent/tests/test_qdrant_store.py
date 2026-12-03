@@ -26,6 +26,23 @@ def test_persistence_original_ids_pagination_and_partial_update(client, tmp_path
     assert collection.get(ids=[])["ids"] == []
 
 
+def test_iter_batches_uses_qdrant_scroll_cursor_without_skipping_filtered_rows(client):
+    collection = client.get_or_create_collection("scroll-pages")
+    collection.add(ids=[f"chunk-{index}" for index in range(520)],
+                   documents=[f"document {index}" for index in range(520)],
+                   embeddings=[[0., 0.] for _ in range(520)],
+                   metadatas=[{"owner": "alice" if index % 2 == 0 else "bob"}
+                              for index in range(520)])
+
+    batches = list(collection.iter_batches(where={"owner": "alice"}, batch_size=37))
+
+    assert [len(batch["ids"]) for batch in batches] == [37] * 7 + [1]
+    assert sum(len(batch["ids"]) for batch in batches) == 260
+    print([batch["metadatas"][:2] for batch in batches[:2]])
+    assert all(owner.get("owner") == "alice" for batch in batches for owner in batch["metadatas"])
+    assert collection.count(where={"owner": "alice"}) == 260
+
+
 def test_filters_distances_batch_queries_and_scoped_deletion(client):
     collection = client.get_or_create_collection("docs")
     collection.add(ids=["a", "b", "c"], embeddings=[[0., 0.], [3., 4.], [6., 8.]],
