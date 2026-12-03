@@ -25,6 +25,8 @@ function ProfileView() {
   const [tab, setTab] = useState('basic')
   useEffect(() => { setLocaleForm(preferences) }, [preferences])
   const fileInput = useRef(null)
+  const avatarButton = useRef(null)
+  const restoreAvatarFocus = useRef(false)
   const { profile, setProfile, saved, loading: profileLoading, readError: profileError, error, setError, notice, busy, pending, checked, avatarVersion, load: retryProfile, resolve, run } = useProfileData(session, updateSession)
   const savedEmail = saved?.email || ''
   const [emailToken, setEmailToken] = useState('')
@@ -32,6 +34,12 @@ function ProfileView() {
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirm: '' })
   const formLocked = busy || pending || profileLoading
   useEffect(() => { setEmailToken(''); setEmailSent(false) }, [saved])
+  useEffect(() => {
+    if (!busy && restoreAvatarFocus.current) {
+      restoreAvatarFocus.current = false
+      if (!pending) avatarButton.current?.focus()
+    }
+  }, [busy, pending])
 
   async function saveProfile(event) {
     event.preventDefault()
@@ -52,8 +60,12 @@ function ProfileView() {
     const file = event.target.files?.[0]
     if (!file) return
     const input = event.target
-    await run(options => endpoints.uploadAvatar(file, options), t('头像已更新'), { profileResult: true, protect: true, valid: value => value?.hasAvatar === true })
-    input.value = ''
+    try {
+      await run(options => endpoints.uploadAvatar(file, options), t('头像已更新'), { profileResult: true, protect: true, valid: value => value?.hasAvatar === true })
+    } finally {
+      input.value = ''
+      restoreAvatarFocus.current = true
+    }
   }
   async function changePassword(event) {
     event.preventDefault()
@@ -84,7 +96,7 @@ function ProfileView() {
         <nav className="segmented-tabs" aria-label={t('个人资料分组')}><button aria-pressed={tab === 'basic'} onClick={() => setTab('basic')}>{t('基本资料')}</button><button aria-pressed={tab === 'security'} onClick={() => setTab('security')}>{t('账户安全')}</button></nav>
         <div hidden={tab !== 'basic'} className="profile-basics">
       <section className="identity-panel">
-        <button className="avatar-editor" onClick={() => fileInput.current?.click()} disabled={formLocked} title={t("更换头像")}>
+        <button ref={avatarButton} className="avatar-editor" onClick={() => fileInput.current?.click()} disabled={formLocked} title={t("更换头像")} aria-label={t("更换头像")}>
           {profile.hasAvatar ? <img src={`${endpoints.avatarUrl()}?v=${avatarVersion}`} alt={t("当前头像")} /> : <UserRound size={54} />}
           <span><Camera size={16} />{t("更换头像")}</span>
         </button>
