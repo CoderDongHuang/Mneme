@@ -16,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -37,7 +36,7 @@ import java.util.regex.Pattern;
 public class WorkspaceService {
     private static final int IMPORT_MAX_ITEMS = 10_000;
     private static final int IMPORT_MAX_TEXT_LENGTH = 1_000_000;
-    private static final int ARCHIVE_MAX_BYTES = 50 * 1024 * 1024;
+    private static final long ARCHIVE_MAX_BYTES = ArchiveWorkspace.MAX_COMPRESSED_BYTES;
     private static final int ARCHIVE_MAX_ENTRIES = 500;
     private static final long ARCHIVE_MAX_UNCOMPRESSED_BYTES = 200L * 1024 * 1024;
     private static final int ARCHIVE_MAX_ENTRY_BYTES = 20 * 1024 * 1024;
@@ -662,17 +661,26 @@ public class WorkspaceService {
     }
 
     public byte[] exportArchive(Long userId) throws Exception {
+        try (ArchiveWorkspace archive = prepareArchive(userId)) {
+            return Files.readAllBytes(archive.archivePath());
+        }
+    }
+
+    public ArchiveWorkspace prepareArchive(Long userId) throws Exception {
         String operationId = operationId();
-        record(operationId, userId, "workspace_archive_export", null, "start", "started", Map.of(), null);
+        ArchiveWorkspace archive = ArchiveWorkspace.open();
         try {
-            return buildArchive(userId, operationId);
+            record(operationId, userId, "workspace_archive_export", null, "start", "started", Map.of(), null);
+            buildArchive(userId, operationId, archive);
+            return archive;
         } catch (Exception error) {
+            try { archive.close(); } catch (Exception cleanup) { error.addSuppressed(cleanup); }
             record(operationId, userId, "workspace_archive_export", null, "complete", "failed", Map.of(), error);
             throw error;
         }
     }
 
-    private byte[] buildArchive(Long userId, String operationId) throws Exception {
+    private void buildArchive(Long userId, String operationId, ArchiveWorkspace archive) throws Exception {
         Map<String, Object> workspace = exportData(userId);
         workspace.put("documents", rows("""
             SELECT d.id,d.kb_id,d.file_name,d.file_path,d.status,d.chunk_count,d.created_at,d.updated_at
@@ -685,8 +693,7 @@ public class WorkspaceService {
         if (documents.size() + 1 > ARCHIVE_MAX_ENTRIES) {
             throw new IllegalArgumentException("归档包文件数量超限");
         }
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        try (ZipOutputStream zip = new ZipOutputStream(output)) {
+        try (ZipOutputStream zip = new ZipOutputStream(archive.archiveOutput())) {
             long total = 0;
             for (Map<String, Object> document : documents) {
                 String name = safeArchiveName(String.valueOf(document.get("file_name")));
@@ -732,13 +739,8 @@ public class WorkspaceService {
             zip.write(workspaceJson);
             zip.closeEntry();
         }
-        byte[] archive = output.toByteArray();
-        if (archive.length > ARCHIVE_MAX_BYTES) {
-            throw new IllegalArgumentException("归档包压缩后超过 50MB 限制");
-        }
         record(operationId, userId, "workspace_archive_export", null, "complete", "completed",
-            Map.of("bytes", archive.length, "documents", manifestDocuments.size()), null);
-        return archive;
+            Map.of("bytes", Files.size(archive.archivePath()), "documents", manifestDocuments.size()), null);
     }
 
     private java.io.InputStream archiveOriginal(String location, Object documentId, String name) {
@@ -753,41 +755,45 @@ public class WorkspaceService {
         }
     }
 
-    private record VerifiedArchive(Map<String, Object> workspace, Map<String, byte[]> files, int entries) { }
+    private record VerifiedArchive(Map<String, Object> workspace, Map<String, Path> files, int entries) { }
 
-    private VerifiedArchive verifyPersonalArchive(byte[] archive) throws Exception {
-        if (archive.length == 0 || archive.length > ARCHIVE_MAX_BYTES) {
+    private VerifiedArchive verifyPersonalArchive(ArchiveWorkspace archive) throws Exception {
+        if (Files.size(archive.archivePath()) == 0 || Files.size(archive.archivePath()) > ARCHIVE_MAX_BYTES) {
             throw new IllegalArgumentException("归档包大小必须在 1B 至 50MB 之间");
         }
-        if (archive.length < 4 || archive[0] != 'P' || archive[1] != 'K') {
-            throw new IllegalArgumentException("归档包不是有效的 ZIP 文件");
+        try (var input = Files.newInputStream(archive.archivePath())) {
+            if (input.read() != 'P' || input.read() != 'K' || Files.size(archive.archivePath()) < 4) {
+                throw new IllegalArgumentException("归档包不是有效的 ZIP 文件");
+            }
         }
         byte[] workspaceJson = null;
-        Map<String, byte[]> archivedFiles = new LinkedHashMap<>();
+        Map<String, Path> archivedFiles = new LinkedHashMap<>();
         int entries = 0;
         long total = 0;
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+        try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive.archivePath()))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entries > ARCHIVE_MAX_ENTRIES) throw new IllegalArgumentException("归档包文件数量超限");
                 validateArchiveEntry(entry);
-                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                Path content = archive.newEntry();
                 byte[] buffer = new byte[8192];
                 int read;
                 long entryTotal = 0;
-                while ((read = zip.read(buffer)) != -1) {
-                    entryTotal += read;
-                    total += read;
-                    if (entryTotal > ARCHIVE_MAX_ENTRY_BYTES || total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
-                        throw new IllegalArgumentException("归档包解压大小超限");
+                try (var output = Files.newOutputStream(content)) {
+                    while ((read = zip.read(buffer)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+                        entryTotal += read;
+                        total += read;
+                        if (entryTotal > ARCHIVE_MAX_ENTRY_BYTES || total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
+                            throw new IllegalArgumentException("归档包解压大小超限");
+                        }
+                        output.write(buffer, 0, read);
                     }
-                    content.write(buffer, 0, read);
                 }
-                byte[] bytes = content.toByteArray();
                 if ("workspace.json".equals(entry.getName())) {
                     if (workspaceJson != null) throw new IllegalArgumentException("归档包包含重复的 workspace.json");
-                    workspaceJson = bytes;
-                } else if (archivedFiles.put(entry.getName(), bytes) != null) {
+                    workspaceJson = Files.readAllBytes(content);
+                } else if (archivedFiles.put(entry.getName(), content) != null) {
                     throw new IllegalArgumentException("归档包包含重复文件: " + entry.getName());
                 }
                 zip.closeEntry();
@@ -809,7 +815,7 @@ public class WorkspaceService {
             String entry = "files/" + longValue(document.get("id")) + "/" + name;
             if (!expected.add(entry)) throw new IllegalArgumentException("清单包含重复文档");
             if (!kbIds.contains(longValue(document.get("kb_id")))) throw new IllegalArgumentException("归档文档引用了不存在的资料库");
-            byte[] content = archivedFiles.get(entry);
+            Path content = archivedFiles.get(entry);
             if (content != null && !sha256(content).equals(String.valueOf(document.get("sha256")).toLowerCase(java.util.Locale.ROOT))) {
                 throw new IllegalArgumentException("归档文件完整性校验失败: " + name);
             }
@@ -834,6 +840,17 @@ public class WorkspaceService {
     }
 
     public Map<String, Object> previewArchive(Long userId, byte[] archive, String scope) throws Exception {
+        return previewArchive(userId, new ByteArrayInputStream(archive), scope);
+    }
+
+    public Map<String, Object> previewArchive(Long userId, java.io.InputStream input, String scope) throws Exception {
+        try (ArchiveWorkspace archive = ArchiveWorkspace.open()) {
+            archive.stage(input);
+            return previewArchive(userId, archive, scope);
+        }
+    }
+
+    private Map<String, Object> previewArchive(Long userId, ArchiveWorkspace archive, String scope) throws Exception {
         VerifiedArchive verified = verifyPersonalArchive(archive);
         Map<String, Object> workspace = selectArchiveScope(verified.workspace(), scope);
         Map<String, Integer> counts = new LinkedHashMap<>();
@@ -843,8 +860,8 @@ public class WorkspaceService {
         List<String> existing = rows("SELECT name FROM knowledge_base WHERE user_id=?", userId).stream().map(row -> String.valueOf(row.get("name"))).toList();
         List<String> collisions = items(workspace, "knowledge_bases").stream().map(row -> String.valueOf(row.get("name"))).filter(existing::contains).distinct().toList();
         Map<String, Object> preview = new LinkedHashMap<>();
-        preview.put("sha256", sha256(archive));
-        preview.put("bytes", archive.length);
+        preview.put("sha256", sha256(archive.archivePath()));
+        preview.put("bytes", Files.size(archive.archivePath()));
         preview.put("version", workspace.getOrDefault("version", 1));
         preview.put("created_at", workspace.getOrDefault("exported_at", "unknown"));
         preview.put("encrypted", false);
@@ -865,13 +882,25 @@ public class WorkspaceService {
 
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> importArchive(Long userId, byte[] archive, String scope, String digest) throws Exception {
+        return importArchive(userId, new ByteArrayInputStream(archive), scope, digest);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> importArchive(Long userId, java.io.InputStream input, String scope, String digest) throws Exception {
+        try (ArchiveWorkspace archive = ArchiveWorkspace.open()) {
+            archive.stage(input);
+            return restoreArchive(userId, archive, scope, digest);
+        }
+    }
+
+    private Map<String, Object> restoreArchive(Long userId, ArchiveWorkspace archive, String scope, String digest) throws Exception {
         VerifiedArchive verified = verifyPersonalArchive(archive);
-        if (digest != null && !sha256(archive).equals(digest)) throw new IllegalArgumentException("归档与预览不一致，请重新验证");
+        if (digest != null && !sha256(archive.archivePath()).equals(digest)) throw new IllegalArgumentException("归档与预览不一致，请重新验证");
         Map<String, Object> workspace = selectArchiveScope(verified.workspace(), scope);
-        Map<String, byte[]> archivedFiles = scope.equals("all") || scope.equals("knowledge") ? verified.files() : Map.of();
+        Map<String, Path> archivedFiles = scope.equals("all") || scope.equals("knowledge") ? verified.files() : Map.of();
         int entries = verified.entries();
         String operationId = operationId();
-        record(operationId, userId, "workspace_archive_import", null, "verified", "started", Map.of("bytes", archive.length, "scope", scope), null);
+        record(operationId, userId, "workspace_archive_import", null, "verified", "started", Map.of("bytes", Files.size(archive.archivePath()), "scope", scope), null);
         ImportOutcome outcome = importDataInternal(userId, workspace);
         Map<String, Integer> restored = restoreArchivedDocuments(
             userId, items(workspace, "documents"), archivedFiles, outcome.knowledgeBaseIds());
@@ -893,7 +922,7 @@ public class WorkspaceService {
     private Map<String, Integer> restoreArchivedDocuments(
         Long userId,
         List<Map<String, Object>> manifests,
-        Map<String, byte[]> archivedFiles,
+        Map<String, Path> archivedFiles,
         Map<Long, Long> knowledgeBaseIds
     ) throws Exception {
         List<ArchivedDocument> pending = new ArrayList<>();
@@ -905,7 +934,7 @@ public class WorkspaceService {
             String fileName = safeArchiveName(limited(manifest, "file_name", "file", 255));
             String entryName = "files/" + oldDocumentId + "/" + fileName;
             expectedEntries.put(entryName, true);
-            byte[] content = archivedFiles.get(entryName);
+            Path content = archivedFiles.get(entryName);
             if (content == null) {
                 skipped++;
                 continue;
@@ -930,9 +959,9 @@ public class WorkspaceService {
         try {
             for (ArchivedDocument document : pending) {
                 importedDocuments.add(knowledgeService.importArchivedDocument(
-                    userId, document.knowledgeBaseId(), document.fileName(), document.content()));
+                    userId, document.knowledgeBaseId(), document.fileName(), Files.readAllBytes(document.content())));
             }
-        } catch (RuntimeException error) {
+        } catch (Exception error) {
             for (KnowledgeDocument document : importedDocuments) {
                 try { knowledgeService.discardImportedDocument(document); }
                 catch (Exception ignored) { }
@@ -966,11 +995,17 @@ public class WorkspaceService {
         return clean.isBlank() ? "file" : clean;
     }
 
-    private String sha256(byte[] content) throws Exception {
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest(content);
-        StringBuilder builder = new StringBuilder();
-        for (byte value : hash) builder.append(String.format("%02x", value));
-        return builder.toString();
+    private String sha256(Path file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (var input = Files.newInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+                digest.update(buffer, 0, read);
+            }
+        }
+        return java.util.HexFormat.of().formatHex(digest.digest());
     }
 
     @Transactional
@@ -1000,7 +1035,7 @@ public class WorkspaceService {
     }
 
     private record ImportOutcome(Map<String, Object> response, Map<Long, Long> knowledgeBaseIds) { }
-    private record ArchivedDocument(Long knowledgeBaseId, String fileName, byte[] content) { }
+    private record ArchivedDocument(Long knowledgeBaseId, String fileName, Path content) { }
 
     private void validateQuestion(Map<String, Object> question) {
         String type = String.valueOf(question.get("type"));

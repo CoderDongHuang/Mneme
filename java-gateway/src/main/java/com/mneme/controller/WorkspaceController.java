@@ -132,18 +132,28 @@ public class WorkspaceController {
     @GetMapping(value="/export", produces=MediaType.APPLICATION_JSON_VALUE) public ResponseEntity<Map<String, Object>> exportData(@RequestAttribute("userId") Long userId) {
         return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=mneme-export.json").body(workspace.exportData(userId));
     }
-    @GetMapping(value="/export/archive", produces="application/zip") public ResponseEntity<byte[]> exportArchive(@RequestAttribute("userId") Long userId) throws Exception {
-        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=mneme-workspace.zip").body(workspace.exportArchive(userId));
+    @GetMapping(value="/export/archive", produces="application/zip") public void exportArchive(@RequestAttribute("userId") Long userId,
+        jakarta.servlet.http.HttpServletResponse response) throws Exception {
+        try (var archive = workspace.prepareArchive(userId)) {
+            response.setContentType("application/zip");
+            response.setHeader("Content-Disposition", "attachment; filename=mneme-workspace.zip");
+            response.setContentLengthLong(java.nio.file.Files.size(archive.archivePath()));
+            java.nio.file.Files.copy(archive.archivePath(), response.getOutputStream());
+        }
     }
     @PostMapping(value="/import/archive", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Result<Map<String, Object>> importArchive(@RequestAttribute("userId") Long userId, @RequestParam("archive") MultipartFile archive,
         @RequestParam(defaultValue="all") String scope, @RequestParam(required=false) String sha256) throws Exception {
-        return Result.success(workspace.importArchive(userId, archive.getBytes(), scope, sha256));
+        try (var input = archive.getInputStream()) {
+            return Result.success(workspace.importArchive(userId, input, scope, sha256));
+        }
     }
     @PostMapping(value="/import/archive/preview", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Result<Map<String, Object>> previewArchive(@RequestAttribute("userId") Long userId, @RequestParam("archive") MultipartFile archive,
         @RequestParam(defaultValue="all") String scope) throws Exception {
-        return Result.success(workspace.previewArchive(userId, archive.getBytes(), scope));
+        try (var input = archive.getInputStream()) {
+            return Result.success(workspace.previewArchive(userId, input, scope));
+        }
     }
     @PostMapping("/import") public Result<Map<String, Object>> importData(@RequestAttribute("userId") Long userId, @RequestBody Map<String, Object> body) throws Exception { return Result.success(workspace.importData(userId, body)); }
 }

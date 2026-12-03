@@ -30,8 +30,8 @@ spring:
       password: ${REDIS_PASSWORD:}
   servlet:
     multipart:
-      max-file-size: 30MB
-      max-request-size: 32MB
+      max-file-size: 50MB
+      max-request-size: 52MB
   flyway:
     enabled: true
     user: ${SPRING_FLYWAY_USER:${SPRING_DATASOURCE_USERNAME:mneme_gateway}}
