@@ -609,6 +609,7 @@ jobs:
         run: |
           python scripts/collect_operational_trends.py \
             --url http://127.0.0.1:8001/metrics \
+            --gateway-url http://127.0.0.1:8080/actuator/prometheus \
             --samples 3 \
             --interval 2 \
             --report artifacts/operational-trends.json

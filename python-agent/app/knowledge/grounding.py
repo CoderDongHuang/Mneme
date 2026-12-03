@@ -8,6 +8,7 @@ import json
 import re
 
 from app.core.config import settings
+from app.core.metrics import QA_ANSWERS
 from app.knowledge.citations import (
     INVALID_EVIDENCE_ANSWER, NO_EVIDENCE_ANSWER, validate_evidence_answer,
 )
@@ -65,15 +66,20 @@ def check_verdict(units, chunks, verdict):
 
 async def verify_evidence_answer(state, answer, invoke=None):
     checked = validate_evidence_answer(state, answer)
-    if state.get("intent") != "qa" or checked in (NO_EVIDENCE_ANSWER, INVALID_EVIDENCE_ANSWER):
+    if state.get("intent") != "qa":
+        return checked
+    if checked in (NO_EVIDENCE_ANSWER, INVALID_EVIDENCE_ANSWER):
+        QA_ANSWERS.labels("no_evidence" if checked == NO_EVIDENCE_ANSWER else "invalid_citation").inc()
         return checked
     # Demo quotes raw passages; the explicit deterministic CI model does not
     # exercise semantic quality. Neither is advertised as a semantic evaluation.
     if settings.demo_mode or settings.deterministic_test_llm:
+        QA_ANSWERS.labels("verification_skipped").inc()
         return checked
     chunks = state.get("retrieved_chunks", [])
     units = claim_units(checked)
     if len(checked) > 6000 or not units or len(units) > 30:
+        QA_ANSWERS.labels("verification_limit").inc()
         return UNSUPPORTED_ANSWER
     payload = {"question": state.get("message", ""),
                "units": [{"id": index, "text": text} for index, text in enumerate(units)],
@@ -87,7 +93,10 @@ async def verify_evidence_answer(state, answer, invoke=None):
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
         verdict = json.loads(raw)
-        return checked if check_verdict(units, chunks, verdict) else UNSUPPORTED_ANSWER
+        supported = check_verdict(units, chunks, verdict)
+        QA_ANSWERS.labels("accepted" if supported else "unsupported").inc()
+        return checked if supported else UNSUPPORTED_ANSWER
     except Exception:
+        QA_ANSWERS.labels("verification_error").inc()
         # Never include a provider response, key, or original answer in logs.
         return UNSUPPORTED_ANSWER

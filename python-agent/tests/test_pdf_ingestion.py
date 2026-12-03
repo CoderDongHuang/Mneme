@@ -45,6 +45,7 @@ def test_pdf_layout_removes_repeated_headers_and_footers(tmp_path):
 
 def test_pdf_keeps_extracted_text_when_ocr_is_unavailable(tmp_path, monkeypatch):
     from app.knowledge import document_parser
+    from unittest.mock import Mock
 
     path = tmp_path / "ocr-fallback.pdf"
     document = pymupdf.open()
@@ -56,10 +57,13 @@ def test_pdf_keeps_extracted_text_when_ocr_is_unavailable(tmp_path, monkeypatch)
         raise FileNotFoundError("OCR runtime missing")
 
     monkeypatch.setattr(document_parser, "recognize_image", unavailable)
+    pages = Mock()
+    monkeypatch.setattr(document_parser, "OCR_PAGES", pages)
 
     parsed = parse_document(str(path))
 
     assert "Extracted text must survive" in parsed[0].page_content
+    pages.labels.assert_called_once_with("unavailable")
 
 
 @pytest.mark.parametrize("error_type", ["IngestionCancelled", "IngestionLeaseLost"])
@@ -85,6 +89,7 @@ def test_native_page_margins_are_removed_when_ocr_is_used(tmp_path, monkeypatch)
     from dataclasses import replace
     from app.knowledge import document_parser
     from app.core.config import settings
+    from unittest.mock import Mock
 
     path = tmp_path / "native-with-ocr.pdf"
     _create_layout_pdf(path)
@@ -98,12 +103,19 @@ def test_native_page_margins_are_removed_when_ocr_is_used(tmp_path, monkeypatch)
         for page in range(1, 4)
     ])
     monkeypatch.setattr(document_parser, "recognize_image", lambda *args, **kwargs: (coordinates, next(recognized)))
+    pages, confidence = Mock(), Mock()
+    monkeypatch.setattr(document_parser, "OCR_PAGES", pages)
+    monkeypatch.setattr(document_parser, "OCR_CONFIDENCE", confidence)
 
     text = [doc for doc in parse_document(str(path)) if doc.metadata["chunk_type"] == "text"]
     assert len(text) == 3
     assert all("Mneme test material" not in doc.page_content and "Internal material" not in doc.page_content for doc in text)
     assert all(f"TOKEN-{page}" in doc.page_content for page, doc in enumerate(text, 1))
     assert all(doc.metadata["ocr_confidence"] == .95 for doc in text)
+    assert pages.labels.call_count == 3
+    pages.labels.assert_called_with("recognized")
+    assert confidence.observe.call_count == 3
+    confidence.observe.assert_called_with(.95)
 
 
 def test_repeated_short_body_is_not_mistaken_for_page_margins(tmp_path):
