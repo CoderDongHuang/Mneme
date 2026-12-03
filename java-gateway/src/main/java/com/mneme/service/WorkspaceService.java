@@ -661,66 +661,73 @@ public class WorkspaceService {
     public byte[] exportArchive(Long userId) throws Exception {
         String operationId = operationId();
         record(operationId, userId, "workspace_archive_export", null, "start", "started", Map.of(), null);
+        try {
+            return buildArchive(userId, operationId);
+        } catch (Exception error) {
+            record(operationId, userId, "workspace_archive_export", null, "complete", "failed", Map.of(), error);
+            throw error;
+        }
+    }
+
+    private byte[] buildArchive(Long userId, String operationId) throws Exception {
         Map<String, Object> workspace = exportData(userId);
         workspace.put("documents", rows("""
             SELECT d.id,d.kb_id,d.file_name,d.file_path,d.status,d.chunk_count,d.created_at,d.updated_at
             FROM knowledge_document d JOIN knowledge_base k ON k.id=d.kb_id WHERE k.user_id=?
             """, userId));
         @SuppressWarnings("unchecked") List<Map<String, Object>> documents = (List<Map<String, Object>>) workspace.get("documents");
-        List<Map<String, Object>> manifestDocuments = documents.stream().map(document -> {
-            Map<String, Object> manifest = new LinkedHashMap<>();
-            manifest.put("id", document.get("id"));
-            manifest.put("kb_id", document.get("kb_id"));
-            manifest.put("file_name", document.get("file_name"));
-            manifest.put("status", document.get("status"));
-            manifest.put("chunk_count", document.get("chunk_count"));
-            manifest.put("created_at", document.get("created_at"));
-            manifest.put("updated_at", document.get("updated_at"));
-            try {
-                Path file = checkedStoragePath(String.valueOf(document.getOrDefault("file_path", "")), true);
-                manifest.put("sha256", sha256(file));
-            } catch (Exception ignored) {
-                manifest.put("sha256", "");
-            }
-            return manifest;
-        }).toList();
+        List<Map<String, Object>> manifestDocuments = new ArrayList<>();
         workspace.put("documents", manifestDocuments);
         workspace.put("scope", Map.of("relational_data", true, "original_files", true, "vector_index", false));
-        byte[] workspaceJson = mapper.writeValueAsBytes(workspace);
-        if (workspaceJson.length > ARCHIVE_MAX_ENTRY_BYTES) {
-            throw new IllegalArgumentException("工作区数据超过归档单文件大小限制");
-        }
         if (documents.size() + 1 > ARCHIVE_MAX_ENTRIES) {
             throw new IllegalArgumentException("归档包文件数量超限");
         }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
+            long total = 0;
+            for (Map<String, Object> document : documents) {
+                String name = safeArchiveName(String.valueOf(document.get("file_name")));
+                zip.putNextEntry(new ZipEntry("files/" + document.get("id") + "/" + name));
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long fileSize = 0;
+                String location = String.valueOf(document.getOrDefault("file_path", ""));
+                try (var input = archiveOriginal(location, document.get("id"), name)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+                        fileSize += read;
+                        total += read;
+                        if (fileSize > ARCHIVE_MAX_ENTRY_BYTES) {
+                            throw new IllegalArgumentException("归档文件超过单文件大小限制: " + name);
+                        }
+                        if (total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
+                            throw new IllegalArgumentException("归档包解压大小超限");
+                        }
+                        digest.update(buffer, 0, read);
+                        zip.write(buffer, 0, read);
+                    }
+                } catch (IllegalArgumentException error) {
+                    throw error;
+                } catch (Exception error) {
+                    throw new IllegalArgumentException("归档原文件读取失败（文档 " + document.get("id") + "）: " + name, error);
+                }
+                zip.closeEntry();
+                Map<String, Object> manifest = new LinkedHashMap<>(document);
+                manifest.remove("file_path");
+                manifest.put("sha256", java.util.HexFormat.of().formatHex(digest.digest()));
+                manifestDocuments.add(manifest);
+            }
+            byte[] workspaceJson = mapper.writeValueAsBytes(workspace);
+            if (workspaceJson.length > ARCHIVE_MAX_ENTRY_BYTES) {
+                throw new IllegalArgumentException("工作区数据超过归档单文件大小限制");
+            }
+            if (total + workspaceJson.length > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
+                throw new IllegalArgumentException("归档包解压大小超限");
+            }
             zip.putNextEntry(new ZipEntry("workspace.json"));
             zip.write(workspaceJson);
             zip.closeEntry();
-            long total = workspaceJson.length;
-            for (Map<String, Object> document : documents) {
-                Path file;
-                try {
-                    file = checkedStoragePath(
-                        String.valueOf(document.getOrDefault("file_path", "")), true
-                    );
-                } catch (IllegalArgumentException error) {
-                    continue;
-                }
-                long fileSize = Files.size(file);
-                if (fileSize > ARCHIVE_MAX_ENTRY_BYTES) {
-                    throw new IllegalArgumentException("归档文件超过单文件大小限制: " + document.get("file_name"));
-                }
-                total += fileSize;
-                if (total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
-                    throw new IllegalArgumentException("归档包解压大小超限");
-                }
-                String name = safeArchiveName(String.valueOf(document.get("file_name")));
-                zip.putNextEntry(new ZipEntry("files/" + document.get("id") + "/" + name));
-                Files.copy(file, zip);
-                zip.closeEntry();
-            }
         }
         byte[] archive = output.toByteArray();
         if (archive.length > ARCHIVE_MAX_BYTES) {
@@ -729,6 +736,18 @@ public class WorkspaceService {
         record(operationId, userId, "workspace_archive_export", null, "complete", "completed",
             Map.of("bytes", archive.length, "documents", manifestDocuments.size()), null);
         return archive;
+    }
+
+    private java.io.InputStream archiveOriginal(String location, Object documentId, String name) {
+        try {
+            if (location.startsWith("s3://")) {
+                if (objectStorage == null) throw new IllegalArgumentException("对象存储服务不可用");
+                return objectStorage.openOriginal(location);
+            }
+            return Files.newInputStream(checkedStoragePath(location, true));
+        } catch (Exception error) {
+            throw new IllegalArgumentException("归档原文件读取失败（文档 " + documentId + "）: " + name, error);
+        }
     }
 
     private record VerifiedArchive(Map<String, Object> workspace, Map<String, byte[]> files, int entries) { }
@@ -942,22 +961,6 @@ public class WorkspaceService {
         String clean = Path.of(fileName == null ? "file" : fileName).getFileName().toString();
         clean = clean.replaceAll("[^\\p{L}\\p{N}._-]", "_");
         return clean.isBlank() ? "file" : clean;
-    }
-
-    private String sha256(Path file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (var input = Files.newInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                digest.update(buffer, 0, read);
-            }
-        }
-        StringBuilder builder = new StringBuilder();
-        for (byte value : digest.digest()) {
-            builder.append(String.format("%02x", value));
-        }
-        return builder.toString();
     }
 
     private String sha256(byte[] content) throws Exception {
