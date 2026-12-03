@@ -34,7 +34,11 @@ test('测验独立读取恢复，真实草稿和提交在历史故障后仍可�
     cleanup = await request.newContext({ baseURL: testInfo.project.use.baseURL, storageState: await page.context().storageState(), timeout: 45000 })
     // Use the supported import API to seed deterministic questions; grading,
     // draft persistence, submission and all successful reads use real services.
-    await api('post', '/workspace/import', { version: 1, knowledge_bases: [{ id: 1, name: '测验状态真实资料库' }], quizzes: [1, 2].map(id => ({ id, kb_id: 1, title: `真实测验 ${id}`, topic: '状态回归', questions_json: JSON.stringify([{ type: 'short', prompt: `真实题目 ${id}`, answer: '原子持久化', key_points: ['持久化'], evidence: '持久化后的结果可以重新读取。' }]) })) })
+    await api('post', '/workspace/import', { version: 1, knowledge_bases: [{ id: 1, name: '测验状态真实资料库' }], quizzes: [1, 2].map(id => ({
+      id, kb_id: 1, title: `真实测验 ${id}`, topic: '状态回归',
+      generation_json: id === 1 ? { source: 'local_fallback', degraded: true, error_code: 'timeout' } : { source: 'model', degraded: false, error_code: null },
+      questions_json: JSON.stringify([{ type: 'short', prompt: `真实题目 ${id}`, answer: '原子持久化', key_points: ['持久化'], evidence: '持久化后的结果可以重新读取。' }]),
+    })) })
     const quizzes = await api('get', '/workspace/quizzes')
     const quiz = quizzes.find(item => item.title === '真实测验 1')
     expect(quiz).toBeTruthy()
@@ -61,6 +65,8 @@ test('测验独立读取恢复，真实草稿和提交在历史故障后仍可�
     failList = false
     await list.getByRole('button', { name: '重试 / Retry', exact: true }).click()
     await list.getByRole('button', { name: /^真实测验 1/ }).click()
+    await expect(page.getByText('本地回退', { exact: true })).toBeVisible()
+    await expect(page.getByText('已根据资料生成规则题。原因：模型请求超时。', { exact: true })).toBeVisible()
     const history = page.getByRole('region', { name: '作答记录', exact: true })
     const answer = page.getByRole('textbox', { name: '你的答案', exact: true })
     await expect(history.getByText('作答记录加载失败，请重试。', { exact: true })).toBeVisible()
@@ -68,6 +74,7 @@ test('测验独立读取恢复，真实草稿和提交在历史故障后仍可�
     await expect.poll(async () => JSON.parse((await api('get', `/workspace/quizzes/${quiz.id}/draft`)).answers_json)).toEqual(['可以恢复的持久化草稿'])
     await list.getByRole('button', { name: /^真实测验 2/ }).click()
     await expect(page.getByRole('heading', { name: '真实题目 2', exact: true })).toBeVisible()
+    await expect(page.getByText('模型生成', { exact: true })).toBeVisible()
     await list.getByRole('button', { name: /^真实测验 1/ }).click()
     await expect(answer).toHaveValue('可以恢复的持久化草稿')
     await shot('quiz-draft-history-unavailable.png')
@@ -83,6 +90,7 @@ test('测验独立读取恢复，真实草稿和提交在历史故障后仍可�
     await shot('quiz-submitted-recovered.png')
     await page.reload()
     await list.getByRole('button', { name: /^真实测验 1/ }).click()
+    await expect(page.getByText('本地回退', { exact: true })).toBeVisible()
     await history.getByRole('button', { name: /^100/ }).click()
     await expect(answer).toHaveValue('可以恢复的持久化草稿')
     await expect(answer).toBeDisabled()

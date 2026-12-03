@@ -29,6 +29,17 @@ beforeEach(() => {
   endpoints.submitQuiz.mockResolvedValue({ score: 100, raw_score: 100, feedback: [{ question_id: 1, correct: true, expected: '参考答案', evidence: '原文依据', source: {} }] })
 })
 
+test.each([
+  [{ source: 'model', degraded: false, error_code: null }, '模型生成'],
+  [{ source: 'local_fallback', degraded: true, error_code: 'timeout' }, '本地回退'],
+  [undefined, '历史测验的生成来源未记录。'],
+])('shows persisted generation source for selected quizzes', async (generation, label) => {
+  endpoints.quizzes.mockResolvedValue([generation ? { ...quizzes[0], generation } : quizzes[0]])
+  mount(); await choose()
+  expect(screen.getByText(label)).toBeVisible()
+  if (generation?.source === 'local_fallback') expect(screen.getByText('已根据资料生成规则题。原因：模型请求超时。')).toBeVisible()
+})
+
 test('initial list and base failures have separate retries and never pretend to be empty', async () => {
   endpoints.quizzes.mockRejectedValueOnce(new Error('列表离线'))
   endpoints.knowledgeBases.mockRejectedValueOnce(new Error('资料离线'))

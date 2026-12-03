@@ -1416,5 +1416,17 @@
   "当前列表中没有此记忆。": "This memory is absent from the current list.",
   "当前记录：{0}；主题：{1}；状态：{2}；标签：{3}；已确认：{4}": "Current record: {0}; topic: {1}; status: {2}; tags: {3}; confirmed: {4}",
   "采用服务端记录": "Use server record",
-  "保留草稿": "Keep draft"
+  "保留草稿": "Keep draft",
+  "模型请求超时": "The model request timed out",
+  "模型服务不可用": "The model service is unavailable",
+  "模型响应格式无效": "The model response format is invalid",
+  "模型题目结构无效": "The model question structure is invalid",
+  "模型生成失败": "Model generation failed",
+  "演示模式": "Demo mode",
+  "云端处理已关闭": "Cloud processing is disabled",
+  "模型生成": "Model generated",
+  "本地回退": "Local fallback",
+  "已根据资料生成规则题。原因：{0}。": "Rule-based questions were generated from your material. Reason — {0}.",
+  "历史测验的生成来源未记录。": "The generation source was not recorded for this older quiz.",
+  "根据资料生成测验。模型不可用时会生成本地规则题，并标明来源与原因。": "Generate a quiz from your material. When the model is unavailable, local rule-based questions show their source and reason."
 }

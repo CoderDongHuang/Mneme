@@ -45,6 +45,9 @@
         },
         "created_at": {
           "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/QuizGeneration"
         }
       }
     },
@@ -427,6 +430,78 @@
           "const": "recorded"
         }
       }
+    },
+    "QuizGeneration": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "degraded",
+            "error_code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "const": "model"
+            },
+            "degraded": {
+              "const": false
+            },
+            "error_code": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "degraded",
+            "error_code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "const": "local_fallback"
+            },
+            "degraded": {
+              "const": true
+            },
+            "error_code": {
+              "enum": [
+                "timeout",
+                "service_unavailable",
+                "invalid_json",
+                "invalid_questions",
+                "model_error",
+                "demo_mode",
+                "processing_disabled"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "degraded",
+            "error_code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "const": "unknown"
+            },
+            "degraded": {
+              "const": null
+            },
+            "error_code": {
+              "type": "null"
+            }
+          }
+        }
+      ]
     }
   }
 }
