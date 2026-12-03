@@ -16,6 +16,12 @@ import com.mneme.exception.AdminAccessDeniedException;
 public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.CONTENT_TOO_LARGE)
+    public Result<Void> uploadTooLarge() {
+        return Result.error(413, "上传请求超过大小限制");
+    }
+
     @ExceptionHandler(org.springframework.web.client.HttpClientErrorException.TooManyRequests.class)
     public org.springframework.http.ResponseEntity<Result<Void>> upstreamRateLimit(
             org.springframework.web.client.HttpClientErrorException.TooManyRequests exception) {
