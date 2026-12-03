@@ -92,6 +92,35 @@ class KnowledgeQuotaConcurrencyTest {
         });
     }
 
+    @Test void differentOwnersUploadConcurrentlyWithoutLockingOtherTenantsVersions() throws Exception {
+        long firstUser = user();
+        long secondUser = user();
+        var first = service(null, 10);
+        var second = service(null, 10);
+        long firstKb = first.createKb(firstUser, "First owner", "").getId();
+        long secondKb = second.createKb(secondUser, "Second owner", "").getId();
+        var ready = new CountDownLatch(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var firstResult = pool.submit(() -> {
+                ready.countDown();
+                assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+                return first.uploadDocument(firstUser, firstKb, file(600 * 1024));
+            });
+            var secondResult = pool.submit(() -> {
+                ready.countDown();
+                assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+                return second.uploadDocument(secondUser, secondKb, file(600 * 1024));
+            });
+            assertThat(firstResult.get(30, TimeUnit.SECONDS)).isNotNull();
+            assertThat(secondResult.get(30, TimeUnit.SECONDS)).isNotNull();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(used(firstUser)).isEqualTo(600L * 1024);
+        assertThat(used(secondUser)).isEqualTo(600L * 1024);
+    }
+
     @Test void knowledgeBaseCountIsAtomicAcrossInstancesAndDeletingUsersCannotAllocate() throws Exception {
         long user = user();
         var first = service(null, 1);

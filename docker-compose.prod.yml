@@ -28,6 +28,29 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Production requires a non-empty REDIS_PASSWORD}
   qdrant:
     restart: unless-stopped
+  clamav:
+    profiles: !reset []
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_MaxThreads: "2"
+      CLAMD_CONF_MaxQueue: "4"
+      CLAMD_CONF_StreamMaxLength: 30M
+      CLAMD_CONF_MaxFileSize: 30M
+      CLAMD_CONF_MaxScanSize: 200M
+      CLAMD_CONF_MaxScanTime: "5000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      CLAMD_CONF_TemporaryDirectory: /tmp/scan
+    tmpfs:
+      - /tmp/scan:size=512m,mode=1777
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test: [CMD, clamdcheck.sh]
+      interval: 30s
+      timeout: 10s
+      start_period: 20m
+      retries: 3
   python-agent:
     image: ${MNEME_PYTHON_IMAGE:?Production requires a versioned Python image or digest}
     restart: unless-stopped
@@ -41,8 +64,14 @@ services:
   java-gateway:
     image: ${MNEME_JAVA_IMAGE:?Production requires a versioned gateway image or digest}
     restart: unless-stopped
+    depends_on:
+      clamav:
+        condition: service_healthy
     environment:
       MNEME_PRODUCTION: "true"
+      MALWARE_SCAN_ENABLED: "true"
+      MALWARE_SCAN_FAIL_CLOSED: "true"
+      CLAMAV_HOST: clamav
       SPRING_DATASOURCE_USERNAME: mneme_gateway
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_GATEWAY_PASSWORD:?Production requires a Gateway DML password}
       SPRING_FLYWAY_USER: mneme_migrator

@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestTemplate;
@@ -908,17 +909,17 @@ public class WorkspaceService {
         return preview;
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> importArchive(Long userId, byte[] archive) throws Exception {
         return importArchive(userId, archive, "all", null);
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> importArchive(Long userId, byte[] archive, String scope, String digest) throws Exception {
         return importArchive(userId, new ByteArrayInputStream(archive), scope, digest);
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> importArchive(Long userId, java.io.InputStream input, String scope, String digest) throws Exception {
         try (ArchiveWorkspace archive = ArchiveWorkspace.open()) {
             archive.stage(input);
@@ -1041,7 +1042,7 @@ public class WorkspaceService {
         return java.util.HexFormat.of().formatHex(digest.digest());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> importData(Long userId, Map<String, Object> payload) throws Exception {
         return importDataInternal(userId, payload).response();
     }

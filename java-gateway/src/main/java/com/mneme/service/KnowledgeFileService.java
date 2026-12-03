@@ -139,7 +139,7 @@ public class KnowledgeFileService {
         if (maliciousContentScanner == null) return;
         try (InputStream input = file.getInputStream()) {
             maliciousContentScanner.scan(input);
-        } catch (IllegalArgumentException | IllegalStateException error) {
+        } catch (IllegalArgumentException | IllegalStateException | org.springframework.web.server.ResponseStatusException error) {
             throw error;
         } catch (Exception error) {
             throw new IllegalStateException("文件扫描失败", error);
