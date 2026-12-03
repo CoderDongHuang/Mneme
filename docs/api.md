@@ -99,6 +99,7 @@ SSE 事件：
 ## 测验
 
 - `GET /workspace/quizzes` 与 `POST /workspace/quizzes/generate`：读取测验及从资料库按主题生成。题目只公开类型、题干、选项和提示，不返回标准答案、评分要点或内部依据。
+- 生成时检索、模型调用及题目校验在数据库事务外完成。保存使用短事务锁定并重验活动账号与归属资料库，删除期间返回的迟到结果被拒绝，保存失败整体回滚。每次生成请求创建独立题集，重复作答提交继续使用 `request_id` 幂等。
 - 测验公开 `generation`，包含 `source`（`model`、`local_fallback`、`unknown`）、`degraded` 和 `error_code`。旧记录来源为 `unknown`，降级状态为 null。新回退题的原因限定为 `timeout`、`service_unavailable`、`invalid_json`、`invalid_questions`、`model_error`、`demo_mode` 或 `processing_disabled`。V35 的 `generation_json` 保存该元数据并随个人归档恢复，错误类别采用有限枚举。
 - `GET/PUT /workspace/quizzes/{id}/draft`、`GET /workspace/quizzes/{id}/attempts`、`POST /workspace/quizzes/{id}/submit` 和 `POST /workspace/quizzes/{id}/reports`：保存个人草稿、读取作答历史、提交答案并记录题目反馈。重复提交使用同一 `request_id` 幂等核对，成功回执含分数和逐题反馈。
 
