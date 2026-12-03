@@ -99,6 +99,7 @@ services:
       SPRING_MAIL_PORT: "1025"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      PASSWORD_RESET_FROM: mneme@local.test
     volumes: [demo-files:/uploads]
     depends_on:
       mysql: {condition: service_healthy}
