@@ -3,6 +3,8 @@ import json
 import os
 import re
 import tempfile
+import httpx
+from openai import APITimeoutError
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -90,11 +92,22 @@ class GeneratedQuestion(BaseModel):
             raise ValueError("choice question requires at least two options")
         return value
 
+    @field_validator("answer")
+    @classmethod
+    def valid_answer(cls, value: str, info) -> str:
+        if not value.strip():
+            raise ValueError("answer is required")
+        if info.data.get("type") == "choice" and (
+            not value.isdecimal() or int(value) >= len(info.data.get("options", []))
+        ):
+            raise ValueError("choice answer must identify an option")
+        return value
+
 
 def _quiz_json(content: str) -> list[dict]:
     match = re.search(r"\[.*\]", content, flags=re.DOTALL)
     if not match:
-        raise ValueError("模型未返回 JSON 数组")
+        raise json.JSONDecodeError("模型未返回 JSON 数组", content, 0)
     raw = json.loads(match.group(0))
     return [GeneratedQuestion.model_validate(item).model_dump() for item in raw]
 
@@ -280,7 +293,7 @@ async def search(
 @router.post("/quiz/generate")
 async def generate_quiz(request: QuizGenerationRequest) -> dict:
     if getattr(settings, "demo_mode", False):
-        raise HTTPException(status_code=503, detail="演示模式不生成 AI 测验；请配置真实模型后使用")
+        raise HTTPException(status_code=503, detail={"code": "demo_mode"})
     require_cloud_processing(request.user_id)
     evidence = "\n\n".join(
         f"片段 {index + 1}：{chunk.get('content', '')[:1600]}\n来源：{json.dumps(chunk.get('metadata', {}), ensure_ascii=False)}"
@@ -296,13 +309,19 @@ evidence 必须是证据原文，source 必须复制对应来源对象。只输�
 {evidence}"""
     try:
         response = await llm.ainvoke([HumanMessage(content=prompt)])
+    except Exception as error:
+        code = "timeout" if isinstance(error, (TimeoutError, httpx.TimeoutException, APITimeoutError)) else "service_unavailable"
+        logger.warning("测验模型调用失败: %s", code)
+        raise HTTPException(status_code=503, detail={"code": code}) from error
+    try:
         questions = _quiz_json(str(response.content))
         if not 1 <= len(questions) <= 5:
             raise ValueError("题目数量不合法")
         return {"questions": questions}
     except Exception as error:
-        logger.warning("LLM 结构化出题失败: %s", error)
-        raise HTTPException(status_code=503, detail="模型暂时无法生成有效测验") from error
+        code = "invalid_json" if isinstance(error, json.JSONDecodeError) else "invalid_questions"
+        logger.warning("测验响应校验失败: %s", code)
+        raise HTTPException(status_code=503, detail={"code": code}) from error
 
 
 @router.get("/admin/collections")

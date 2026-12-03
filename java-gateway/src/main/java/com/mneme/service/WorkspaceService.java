@@ -459,13 +459,15 @@ public class WorkspaceService {
     }
 
     public List<Map<String, Object>> quizzes(Long userId) {
-        return rows("SELECT id,kb_id,title,topic,questions_json,created_at FROM knowledge_quiz WHERE user_id=? ORDER BY created_at DESC", userId)
+        return rows("SELECT id,kb_id,title,topic,questions_json,generation_json,created_at FROM knowledge_quiz WHERE user_id=? ORDER BY created_at DESC", userId)
             .stream().map(this::publicQuiz).toList();
     }
 
     private Map<String, Object> publicQuiz(Map<String, Object> quiz) {
         var result = new LinkedHashMap<>(quiz);
         try {
+            result.remove("generation_json");
+            result.put("generation", quizGeneration(quiz.get("generation_json")));
             List<Map<String,Object>> questions = mapper.readValue(jsonText(quiz.get("questions_json")), new TypeReference<>() {});
             List<Map<String,Object>> publicQuestions = new ArrayList<>();
             for (var question : questions) {
@@ -534,10 +536,11 @@ public class WorkspaceService {
                 "metadata", Map.of("source", document.get("file_name"), "page", 1, "section", "原文回退")
             ));
         }
-        List<Map<String, Object>> questions = generateQuestions(userId, topic, chunks);
+        QuizGeneration generated = generateQuestions(userId, topic, chunks);
         String title = topic + " · 知识测验";
-        jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json) VALUES(?,?,?,?,CAST(? AS JSON))",
-            userId, kbId, title, topic, mapper.writeValueAsString(questions));
+        jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json,generation_json) VALUES(?,?,?,?,CAST(? AS JSON),CAST(? AS JSON))",
+            userId, kbId, title, topic, mapper.writeValueAsString(generated.questions()),
+            mapper.writeValueAsString(generationMetadata(generated.source(), generated.errorCode())));
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         return publicQuiz(one("SELECT * FROM knowledge_quiz WHERE id=?", id));
     }
@@ -649,7 +652,7 @@ public class WorkspaceService {
         data.put("messages", rows("SELECT m.id,m.session_id,m.role,m.content,m.status,m.sources_json,m.created_at FROM chat_message m JOIN chat_session s ON s.id=m.session_id WHERE s.user_id=?", userId));
         data.put("plans", plans(userId));
         data.put("reviews", reviews(userId));
-        data.put("quizzes", rows("SELECT id,kb_id,title,topic,questions_json,created_at FROM knowledge_quiz WHERE user_id=? ORDER BY created_at DESC", userId));
+        data.put("quizzes", rows("SELECT id,kb_id,title,topic,questions_json,generation_json,created_at FROM knowledge_quiz WHERE user_id=? ORDER BY created_at DESC", userId));
         data.put("quiz_attempts", rows("SELECT a.id,a.quiz_id,a.answers_json,a.score,a.feedback_json,a.created_at FROM quiz_attempt a WHERE a.user_id=? ORDER BY a.created_at", userId));
         data.put("learning_outcomes", rows("SELECT event_type,topic,score,success,created_at FROM learning_outcome_event WHERE user_id=? ORDER BY created_at", userId));
         data.put("rag_feedback", rows("SELECT message_id,outcome,citation_rating,reason,note,updated_at FROM rag_quality_feedback WHERE user_id=? ORDER BY updated_at", userId));
@@ -1007,9 +1010,65 @@ public class WorkspaceService {
         if ("choice".equals(type) && stringList(question.get("options")).size() < 2) {
             throw new IllegalArgumentException("选择题至少需要两个选项");
         }
+        String answer = required(question, "answer");
+        required(question, "evidence");
+        if (stringList(question.get("key_points")).isEmpty()
+            || ("choice".equals(type) && (!answer.matches("[0-5]")
+                || Integer.parseInt(answer) >= stringList(question.get("options")).size()))) {
+            throw new IllegalArgumentException("生成的题目答案结构不合法");
+        }
     }
 
-    private List<Map<String, Object>> generateQuestions(Long userId, String topic, List<Map<String, Object>> chunks) {
+    private record QuizGeneration(List<Map<String, Object>> questions, String source, String errorCode) { }
+
+    private static final List<String> QUIZ_ERROR_CODES = List.of(
+        "timeout", "service_unavailable", "invalid_json", "invalid_questions", "model_error", "demo_mode", "processing_disabled");
+
+    private Map<String, Object> generationMetadata(String source, String errorCode) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("source", source);
+        metadata.put("degraded", "unknown".equals(source) ? null : "local_fallback".equals(source));
+        metadata.put("error_code", errorCode);
+        return metadata;
+    }
+
+    private Map<String, Object> quizGeneration(Object value) throws Exception {
+        if (value == null) return generationMetadata("unknown", null);
+        Map<String, Object> metadata = value instanceof Map<?, ?>
+            ? mapper.convertValue(value, new TypeReference<>() {})
+            : mapper.readValue(jsonText(value), new TypeReference<>() {});
+        String source = String.valueOf(metadata.get("source"));
+        Object errorCode = metadata.get("error_code");
+        if (!List.of("model", "local_fallback", "unknown").contains(source)
+            || ("local_fallback".equals(source)
+                ? !QUIZ_ERROR_CODES.contains(String.valueOf(errorCode)) : errorCode != null)) {
+            throw new IllegalArgumentException("测验生成来源无效");
+        }
+        return generationMetadata(source, errorCode == null ? null : String.valueOf(errorCode));
+    }
+
+    private String quizErrorCode(Exception error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.SocketTimeoutException || cause instanceof java.util.concurrent.TimeoutException)
+                return "timeout";
+        }
+        if (error instanceof org.springframework.web.client.RestClientResponseException response) {
+            if (response.getStatusCode().value() == 403) return "processing_disabled";
+            try {
+                String code = mapper.readTree(response.getResponseBodyAsString()).path("detail").path("code").asText();
+                if (QUIZ_ERROR_CODES.contains(code)) return code;
+            } catch (Exception ignored) { }
+            return "service_unavailable";
+        }
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.springframework.http.converter.HttpMessageConversionException) return "invalid_json";
+        }
+        if (error instanceof org.springframework.web.client.ResourceAccessException) return "service_unavailable";
+        if (error instanceof IllegalArgumentException) return "invalid_questions";
+        return "model_error";
+    }
+
+    private QuizGeneration generateQuestions(Long userId, String topic, List<Map<String, Object>> chunks) {
         try {
             @SuppressWarnings("unchecked") Map<String, Object> response = restTemplate.postForObject(
                 pythonAgentUrl + "/api/v1/knowledge/quiz/generate", Map.of("user_id", userId.toString(), "topic", topic, "chunks", chunks), Map.class);
@@ -1017,8 +1076,8 @@ public class WorkspaceService {
                 response == null ? List.of() : response.getOrDefault("questions", List.of()), new TypeReference<>() {});
             if (generated.isEmpty() || generated.size() > 5) throw new IllegalArgumentException("模型返回题目数量不合法");
             generated.forEach(this::validateQuestion);
-            return generated;
-        } catch (Exception ignored) {
+            return new QuizGeneration(generated, "model", null);
+        } catch (Exception error) {
             List<Map<String, Object>> fallback = new ArrayList<>();
             int count = Math.max(1, Math.min(3, chunks.size()));
             for (int index = 0; index < count; index++) {
@@ -1038,7 +1097,7 @@ public class WorkspaceService {
                 validateQuestion(question);
                 fallback.add(question);
             }
-            return fallback;
+            return new QuizGeneration(fallback, "local_fallback", quizErrorCode(error));
         }
     }
 
@@ -1174,8 +1233,9 @@ public class WorkspaceService {
             Object questions = item.getOrDefault("questions_json", List.of());
             String questionsJson = questions instanceof String ? String.valueOf(questions) : mapper.writeValueAsString(questions);
             mapper.readTree(questionsJson);
-            jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json) VALUES(?,?,?,?,CAST(? AS JSON))", userId,
-                nullableMappedId(item.get("kb_id"), kbs), limited(item, "title", "导入测验", 200), limited(item, "topic", "导入主题", 200), questionsJson);
+            jdbc.update("INSERT INTO knowledge_quiz(user_id,kb_id,title,topic,questions_json,generation_json) VALUES(?,?,?,?,CAST(? AS JSON),CAST(? AS JSON))", userId,
+                nullableMappedId(item.get("kb_id"), kbs), limited(item, "title", "导入测验", 200), limited(item, "topic", "导入主题", 200), questionsJson,
+                mapper.writeValueAsString(quizGeneration(item.get("generation_json"))));
             ids.put(longValue(item.get("id")), lastId());
         }
         counts.put("quizzes", source.size());

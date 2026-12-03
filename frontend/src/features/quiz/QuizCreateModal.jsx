@@ -35,7 +35,7 @@ export default function QuizCreateModal({
           </label>
         </section>
         <label>{t('测验主题')}<input required maxLength={200} value={form.topic} onChange={e => setForm({ ...form, topic: e.target.value })} /></label>
-        <p className="muted">{t('需要可用的模型与已完成索引的资料。生成失败时会保留输入。')}</p>
+        <p className="muted">{t('根据资料生成测验。模型不可用时会生成本地规则题，并标明来源与原因。')}</p>
         <button className="primary-button" disabled={busy || submissionPending || generationPending || baseRead.loading || !!baseRead.error || !bases?.length}>
           {busy ? t('生成中…') : t('生成题目')}
         </button>

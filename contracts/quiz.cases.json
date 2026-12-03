@@ -269,5 +269,95 @@
       ]
     },
     "valid": true
+  },
+  {
+    "id": "quiz-generation-model",
+    "schema": "Quiz",
+    "valid": true,
+    "data": {
+      "id": 21,
+      "title": "函数复习",
+      "questions_json": "[{\"id\":1,\"type\":\"choice\",\"prompt\":\"请选择正确答案\",\"options\":[\"答案A\",\"答案B\"]}]",
+      "kb_id": 5,
+      "topic": "函数",
+      "created_at": "2026-11-28 10:00:00",
+      "generation": {
+        "source": "model",
+        "degraded": false,
+        "error_code": null
+      }
+    }
+  },
+  {
+    "id": "quiz-generation-local_fallback",
+    "schema": "Quiz",
+    "valid": true,
+    "data": {
+      "id": 21,
+      "title": "函数复习",
+      "questions_json": "[{\"id\":1,\"type\":\"choice\",\"prompt\":\"请选择正确答案\",\"options\":[\"答案A\",\"答案B\"]}]",
+      "kb_id": 5,
+      "topic": "函数",
+      "created_at": "2026-11-28 10:00:00",
+      "generation": {
+        "source": "local_fallback",
+        "degraded": true,
+        "error_code": "timeout"
+      }
+    }
+  },
+  {
+    "id": "quiz-generation-unknown",
+    "schema": "Quiz",
+    "valid": true,
+    "data": {
+      "id": 21,
+      "title": "函数复习",
+      "questions_json": "[{\"id\":1,\"type\":\"choice\",\"prompt\":\"请选择正确答案\",\"options\":[\"答案A\",\"答案B\"]}]",
+      "kb_id": 5,
+      "topic": "函数",
+      "created_at": "2026-11-28 10:00:00",
+      "generation": {
+        "source": "unknown",
+        "degraded": null,
+        "error_code": null
+      }
+    }
+  },
+  {
+    "id": "quiz-generation-inconsistent",
+    "schema": "Quiz",
+    "valid": false,
+    "data": {
+      "id": 21,
+      "title": "函数复习",
+      "questions_json": "[{\"id\":1,\"type\":\"choice\",\"prompt\":\"请选择正确答案\",\"options\":[\"答案A\",\"答案B\"]}]",
+      "kb_id": 5,
+      "topic": "函数",
+      "created_at": "2026-11-28 10:00:00",
+      "generation": {
+        "source": "model",
+        "degraded": true,
+        "error_code": null
+      }
+    }
+  },
+  {
+    "id": "quiz-generation-private-error",
+    "schema": "Quiz",
+    "valid": false,
+    "data": {
+      "id": 21,
+      "title": "函数复习",
+      "questions_json": "[{\"id\":1,\"type\":\"choice\",\"prompt\":\"请选择正确答案\",\"options\":[\"答案A\",\"答案B\"]}]",
+      "kb_id": 5,
+      "topic": "函数",
+      "created_at": "2026-11-28 10:00:00",
+      "generation": {
+        "source": "local_fallback",
+        "degraded": true,
+        "error_code": "secret endpoint"
+      }
+    }
   }
 ]
