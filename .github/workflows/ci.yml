@@ -34,6 +34,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npx playwright test e2e/demo-stack.spec.js --project=桌面端
+          MNEME_REAL_E2E=true npx playwright test e2e/email-verification-real.spec.js --project=桌面端 --retries=0
       - name: Collect demo logs
         if: failure()
         run: python scripts/demo.py logs > demo-services.log
