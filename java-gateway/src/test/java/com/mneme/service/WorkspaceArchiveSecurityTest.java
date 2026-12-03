@@ -30,6 +30,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 
 class WorkspaceArchiveSecurityTest {
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
@@ -64,6 +67,73 @@ class WorkspaceArchiveSecurityTest {
         assertThat(manifest.path("documents").get(0).path("sha256").asText()).hasSize(64);
         assertThat(readEntryBytes(archive, "files/9/resume.pdf"))
             .isEqualTo("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8));
+        assertThat(manifest.path("documents").get(0).path("sha256").asText()).isEqualTo(
+            java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(readEntryBytes(archive, "files/9/resume.pdf"))));
+    }
+
+    @Test
+    void missingOriginalFailsWithDocumentAndFailedReceipt() throws Exception {
+        WorkspaceService service = exportService(tempDir.resolve("missing.txt").toString());
+        OperationLogService operations = mock(OperationLogService.class);
+        ReflectionTestUtils.setField(service, "operationLog", operations);
+        when(operations.newOperationId()).thenReturn("export-test");
+
+        assertThatThrownBy(() -> service.exportArchive(1L)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("文档 9").hasMessageContaining("notes.txt")
+            .hasMessageNotContaining(tempDir.toString());
+        verify(operations).record(eq("export-test"), eq(1L), eq("workspace_archive_export"), isNull(),
+            eq("complete"), eq("failed"), any(), any(Exception.class));
+        verify(operations, never()).record(any(), any(), any(), any(), any(), eq("completed"), any(), any());
+    }
+
+    @Test
+    void s3OutageCannotUseCachedOriginalOrComplete() throws Exception {
+        WorkspaceService service = exportService("s3://mneme/users/1/knowledge/4/notes.txt");
+        ObjectStorageService storage = mock(ObjectStorageService.class);
+        ReflectionTestUtils.setField(service, "objectStorage", storage);
+        when(storage.openOriginal(anyString())).thenThrow(new java.io.IOException("private-storage-endpoint"));
+        assertThatThrownBy(() -> service.exportArchive(1L)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("文档 9").hasMessageNotContaining("private-storage-endpoint");
+        verify(storage, never()).materialize(anyString());
+    }
+
+    @Test
+    void interruptedReadClosesOriginalAndFailsExport() throws Exception {
+        WorkspaceService service = exportService("s3://mneme/users/1/knowledge/4/notes.txt");
+        ObjectStorageService storage = mock(ObjectStorageService.class);
+        java.io.InputStream input = mock(java.io.InputStream.class);
+        ReflectionTestUtils.setField(service, "objectStorage", storage);
+        when(storage.openOriginal(anyString())).thenReturn(input);
+        when(input.read(any(byte[].class))).thenReturn(8).thenThrow(new java.io.IOException("interrupted"));
+        assertThatThrownBy(() -> service.exportArchive(1L)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("文档 9");
+        verify(input).close();
+    }
+
+    @Test
+    void digestFailureCannotCompleteExport() throws Exception {
+        Path file = Files.writeString(tempDir.resolve("notes.txt"), "archive evidence");
+        WorkspaceService service = exportService(file.toString());
+        OperationLogService operations = mock(OperationLogService.class);
+        ReflectionTestUtils.setField(service, "operationLog", operations);
+        try (var hashes = org.mockito.Mockito.mockStatic(java.security.MessageDigest.class)) {
+            hashes.when(() -> java.security.MessageDigest.getInstance("SHA-256"))
+                .thenThrow(new java.security.NoSuchAlgorithmException("digest unavailable"));
+            assertThatThrownBy(() -> service.exportArchive(1L))
+                .isInstanceOf(java.security.NoSuchAlgorithmException.class);
+        }
+        verify(operations, never()).record(any(), any(), any(), any(), any(), eq("completed"), any(), any());
+        verify(operations).record(any(), eq(1L), eq("workspace_archive_export"), isNull(),
+            eq("complete"), eq("failed"), any(), any(Exception.class));
+    }
+
+    private WorkspaceService exportService(String location) throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        Map<String, Object> document = Map.of("id", 9L, "kb_id", 4L, "file_name", "notes.txt", "file_path", location);
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation ->
+            invocation.<String>getArgument(0).contains("knowledge_document") ? List.of(document) : List.of());
+        return service(jdbc, tempDir);
     }
 
     @Test
