@@ -1,6 +1,6 @@
 # 文档解析与 RAG
 
-解析阶段位于 `python-agent/app/knowledge/document_parser.py`，可独立读取文件而不初始化 Qdrant、FTS5、generation 或 Embedding。`ingestion.py` 保留解析函数与格式常量的兼容导出，负责后续分块、版本围栏、Embedding、索引发布及报告编排；本次拆分不改变 parser v3、支持格式、元数据或取消检查。后续边界继续渐进拆分。
+解析阶段位于 `python-agent/app/knowledge/document_parser.py`，可独立读取文件而不初始化 Qdrant、FTS5、generation 或 Embedding。`ingestion.py` 保留解析函数与格式常量的兼容导出，负责后续分块、版本围栏、Embedding、索引发布及报告编排。当前 parser v4 对 CSV 按逻辑记录和物理行标注来源，对 XLSX/XLSM 按工作表行标注来源；表格片段最多 1200 字符或 50 条数据记录，超长记录拆分时保留原行范围。Embedding 每个请求最多包含 16 个片段，任一批失败都不会发布新索引代次。
 
 ## 处理链路
 
@@ -8,7 +8,7 @@
 2. Java 创建文档元数据和 MySQL 持久化处理任务；后台任务服务认领任务并调用 Python 的同步入库接口。
 3. Python 解析并建立索引，Java 根据调用结果推进任务状态；失败任务保留重试信息。
 4. 解析器按格式还原页码、章节、表格和正文。
-5. 切片器保持结构化元素完整，对正文执行带重叠的语义段落切分。
+5. 切片器保持结构化元素完整，对正文和表格执行带重叠的预算切分。表格元数据保留工作表或 CSV 逻辑记录位置，CSV 另记录物理文件行区间。
 6. Qdrant 按用户和知识库隔离存储；SQLite FTS5 同步维护持久化词法索引。
 7. 检索使用 Dense、FTS5 词法召回和 RRF；可通过配置懒加载 Cross Encoder。
 8. 前端轮询 Java 文档状态，读取 `ready / partial / index_pending / index_repairing / failed`、chunk 数量与 `parseReport`。部分成功保留逐页警告，不冒充完整解析。

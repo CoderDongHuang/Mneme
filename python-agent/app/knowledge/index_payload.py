@@ -46,6 +46,18 @@ def prepare_index_payload(valid_chunks, document_id, generation, source, content
         }
         if chunk.metadata.get("ocr_confidence") is not None:
             metadata["ocr_confidence"] = float(chunk.metadata["ocr_confidence"])
+        for key in (
+            "source_row_start",
+            "source_row_end",
+            "source_record_start",
+            "source_record_end",
+            "source_line_start",
+            "source_line_end",
+            "header_row",
+            "header_fragment",
+        ):
+            if chunk.metadata.get(key) is not None:
+                metadata[key] = int(chunk.metadata[key])
         metadatas.append(metadata)
     documents = [chunk.page_content for chunk in valid_chunks]
     indexed_chunks = [{"id": chunk_id, "content": content, "metadata": metadata}

@@ -164,6 +164,32 @@ def test_partial_storage_failure_keeps_previous_published_generation(stores, tmp
     assert lexical.document_version("alice", "kb", "doc") == report["vector_index_version"]
 
 
+def test_embedding_requests_are_bounded_and_failure_keeps_published_generation(
+    stores, tmp_path, monkeypatch
+):
+    store, _ = stores
+    prior = source(tmp_path, "prior.txt", "published evidence before batch failure")
+    ingestion.ingest_document("alice", "kb", prior, document_id="doc", index_generation=1)
+    before = store.get_document_chunks("alice", "kb", "doc")
+
+    large = source(tmp_path, "large.txt", "batch evidence " * 6000)
+    calls = []
+
+    def fail_on_second_batch(texts):
+        calls.append(len(texts))
+        if len(calls) == 2:
+            raise RuntimeError("injected embedding batch failure")
+        return [[0.0] * 1024 for _ in texts]
+
+    monkeypatch.setattr(ingestion, "embeddings", fail_on_second_batch)
+    with pytest.raises(RuntimeError, match="injected embedding batch failure"):
+        ingestion.ingest_document("alice", "kb", large, document_id="doc", index_generation=2)
+
+    assert calls[0] == ingestion.EMBEDDING_BATCH_SIZE
+    assert all(size <= ingestion.EMBEDDING_BATCH_SIZE for size in calls)
+    assert store.get_document_chunks("alice", "kb", "doc") == before
+
+
 def test_manifest_restart_replay_tenant_and_read_failure(stores, tmp_path, monkeypatch):
     store, _ = stores
     path = source(tmp_path, "a.txt", "published evidence")

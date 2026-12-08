@@ -64,8 +64,10 @@ def chunk_documents(
             metadata["section"] = current_section
 
         pieces = (
-            [content]
-            if chunk_type in {"table", "title", "image_ocr", "image_vision"}
+            _split_text(content, chunk_size, overlap)
+            if chunk_type == "table"
+            else [content]
+            if chunk_type in {"title", "image_ocr", "image_vision"}
             else _split_text(content, chunk_size, overlap)
         )
         for index, piece in enumerate(pieces):
