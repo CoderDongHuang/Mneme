@@ -40,7 +40,11 @@ test('旧入库 worker 在租约检查后暂停，新解析完成后恢复仍不
     } })
     const status = () => api('get', `/knowledge/document/${doc.id}/status`)
     await expect.poll(async () => (await status()).status, { timeout: 60000 }).toBe('ready')
-    const originalGeneration = JSON.parse((await status()).parseReport).index_generation
+    const originalStatus = await status()
+    const originalReport = JSON.parse(originalStatus.parseReport)
+    const originalGeneration = originalReport.index_generation
+    const originalHash = originalReport.content_sha256
+    expect(originalHash).toMatch(/^[a-f0-9]{64}$/)
     // Exercise the actual cancellation cleanup HTTP boundary (the same one
     // used by Gateway's cancellation worker), then reparse via the public API.
     // No replacement of storage or HTTP responses is involved.
@@ -131,6 +135,11 @@ print(json.dumps({'sha256':hashlib.sha256(json.dumps(rows,sort_keys=True,default
     expect(chunks.every(chunk => chunk.metadata.index_generation === latestGeneration)).toBeTruthy()
     expect(chunks.map(chunk => chunk.content).join('\n')).toContain('Latest generation evidence')
     expect(chunks.map(chunk => chunk.content).join('\n')).not.toMatch(/Obsolete|Original/)
+    const historicalFile = await page.request.get(
+      `/api/v1/workspace/documents/${doc.id}/file?sha256=${originalHash}`,
+    )
+    expect(historicalFile.status()).toBe(200)
+    expect(await historicalFile.text()).toContain('Original generation evidence before replacement.')
     await page.goto('/knowledge')
     await page.getByRole('button', { name: 'generation.txt', exact: true }).click()
     await expect(page.locator('.document-paper pre')).toContainText('Latest generation evidence')
