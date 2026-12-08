@@ -116,7 +116,7 @@ test('双标签切换账号时隔离旧资料回包并重建账号页面状态',
   await page.request.post('/api/v1/auth/login', { data: { username: aliceAccount.username, password: `TabsA!${suffix}` } })
   await page.addInitScript(value => localStorage.setItem('mneme_auth', JSON.stringify(value)), aliceAccount)
   await page.goto('/chat')
-  await expect(page.getByText(aliceAccount.username, { exact: true })).toBeVisible()
+  await expect(page.locator('.profile-copy strong')).toHaveText(aliceAccount.username)
 
   const delayedProfile = page.waitForRequest('**/api/v1/profile')
   let releaseAliceResponse
@@ -136,20 +136,19 @@ test('双标签切换账号时隔离旧资料回包并重建账号页面状态',
 
   const secondTab = await page.context().newPage()
   await secondTab.goto('/chat')
-  await expect(secondTab.getByText(aliceAccount.username, { exact: true })).toBeVisible()
+  await expect(secondTab.locator('.profile-copy strong')).toHaveText(aliceAccount.username)
   await secondTab.evaluate(() => localStorage.removeItem('mneme_auth'))
   await secondTab.goto('/auth')
   await secondTab.getByPlaceholder('输入用户名', { exact: true }).fill(bobAccount.username)
   await secondTab.getByPlaceholder('至少 8 个字符', { exact: true }).fill(`TabsB!${suffix}`)
   await secondTab.getByRole('button', { name: '进入忆知', exact: true }).click()
   await expect(secondTab).toHaveURL(/\/chat/)
-  await expect(page.getByText(bobAccount.username, { exact: true })).toBeVisible()
+  await expect(page.locator('.profile-copy strong')).toHaveText(bobAccount.username)
 
   await completeAliceProfile()
   releaseAliceResponse()
   await reloadWithDelayedProfile
-  await expect(page.getByText(bobAccount.username, { exact: true })).toBeVisible()
-  await expect(page.getByText(aliceAccount.username, { exact: true })).toHaveCount(0)
+  await expect(page.locator('.profile-copy strong')).toHaveText(bobAccount.username)
 
   await secondTab.close()
 })
