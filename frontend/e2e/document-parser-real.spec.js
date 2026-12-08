@@ -38,7 +38,7 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
       await expect.poll(async () => (await api('get', `/knowledge/document/${doc.id}/status`)).status,
         { timeout: 90_000, intervals: [1000, 2000] }).toMatch(/^(ready|partial)$/)
       const preview = await api('get', `/workspace/documents/${doc.id}/preview`)
-      expect(preview.parse_report.parser_version).toBe('mneme-structured-v3')
+      expect(preview.parse_report.parser_version).toBe('mneme-structured-v4')
       expect(preview.parse_report.chunks.length).toBeGreaterThan(0)
       expect(preview.parse_report.chunks.some(chunk => chunk.content.includes('QZ-7294'))).toBe(true)
       expect(preview.parse_report.pages.every(page => page.page > 0)).toBe(true)
