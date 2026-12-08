@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import ProfileSessions from './ProfileSessions'
 import { endpoints } from '../../api/client'
 
-vi.mock('../../api/client', () => ({ endpoints: { authSessions: vi.fn(), revokeAuthSession: vi.fn() } }))
+vi.mock('../../api/client', () => ({ endpoints: { authSessions: vi.fn(), revokeAuthSession: vi.fn(), profile: vi.fn() } }))
 const records = [
   { session_id: 'first', last_seen_at: '2026-10-31T10:00:00Z', remembered: true },
   { session_id: 'second', last_seen_at: '2026-10-31T09:00:00Z', remembered: false },
@@ -37,6 +37,7 @@ test('successful revocation survives refresh failure without restoring the revok
   expect(button).toBeDisabled()
   endpoints.authSessions.mockRejectedValueOnce(new Error('刷新失败'))
   await act(async () => resolve({}))
+  expect(endpoints.profile).toHaveBeenCalledTimes(1)
   expect(await screen.findByRole('alert')).toHaveTextContent('刷新失败')
   expect(screen.getByText('会话已撤销')).toBeVisible()
   expect(screen.queryByText('长期登录')).not.toBeInTheDocument()

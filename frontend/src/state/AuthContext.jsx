@@ -37,6 +37,28 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
+    function synchronizeSession(event) {
+      if (event.key !== null && event.key !== 'mneme_auth') return
+      if (event.storageArea && event.storageArea !== window.localStorage) return
+
+      let nextSession = null
+      if (event.newValue) {
+        try {
+          nextSession = JSON.parse(event.newValue)
+          if (!nextSession || typeof nextSession !== 'object' || Array.isArray(nextSession)) nextSession = null
+        } catch {
+          nextSession = null
+        }
+      }
+      setVerifiedRole(null)
+      setSession(nextSession)
+    }
+
+    window.addEventListener('storage', synchronizeSession)
+    return () => window.removeEventListener('storage', synchronizeSession)
+  }, [])
+
+  useEffect(() => {
     if (session) localStorage.setItem('mneme_auth', JSON.stringify(session))
     else localStorage.removeItem('mneme_auth')
   }, [session])
