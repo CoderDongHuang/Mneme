@@ -90,10 +90,16 @@ test('真实主动停止和无 Token 停止关闭上游，浏览器断流保持�
         await expect(page.locator('.message-assistant')).toContainText(session.mode === 'partial' ? '已停止 · 保留部分回答' : '已停止生成')
       } else await page.reload()
       await expect.poll(() => !!marker(session).closed, { timeout: 5000, intervals: [100, 200] }).toBe(true)
-      await expect.poll(async () => (await history(session)).find(m => m.role === 'assistant')?.status, { timeout: 5000 }).toBe(index < 2 ? 'stopped' : 'failed')
-      const saved = (await history(session)).find(m => m.role === 'assistant')
-      expect(saved.errorCode).toBe(index < 2 ? 'USER_STOPPED' : 'CLIENT_DISCONNECTED')
-      expect(saved.content).toBe(session.mode === 'partial' ? 'Stream QA partial answer' : '')
+      const expectedMessage = {
+        status: index < 2 ? 'stopped' : 'failed',
+        errorCode: index < 2 ? 'USER_STOPPED' : 'CLIENT_DISCONNECTED',
+        content: session.mode === 'partial' ? 'Stream QA partial answer' : '',
+      }
+      await expect.poll(async () => {
+        const message = (await history(session)).find(item => item.role === 'assistant')
+        return message && { status: message.status, errorCode: message.errorCode, content: message.content }
+      }, { timeout: 5000 }).toEqual(expectedMessage)
+      const saved = (await history(session)).find(message => message.role === 'assistant')
       if (index < 2) {
         // The persisted stop is idempotent and an obsolete generation is rejected.
         expect(await api('post', '/chat/stop', { session_id: String(session.id), request_id: saved.requestId, answer_generation: saved.answerGeneration })).toEqual({ status: 'stopped' })

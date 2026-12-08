@@ -5,6 +5,7 @@ import zipfile
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Iterable
 
 from langchain_core.documents import Document
 
@@ -15,7 +16,9 @@ from app.knowledge.cancellation import check_cancelled, IngestionCancelled, Inge
 from app.knowledge.ocr import recognize_image
 
 logger = setup_logger("ingestion")
-PARSER_VERSION = "mneme-structured-v3"
+PARSER_VERSION = "mneme-structured-v4"
+TABLE_CHUNK_MAX_CHARS = 1200
+TABLE_CHUNK_MAX_ROWS = 50
 SUPPORTED_EXTENSIONS = {
     ".pdf",
     ".docx",
@@ -377,30 +380,155 @@ def _parse_pptx(path: Path, source: str) -> list[Document]:
     return output
 
 
+def _table_documents(
+    rows: Iterable[tuple[int, int, int, str]],
+    source: str,
+    section: str,
+    header: tuple[int, int, int, str] | None,
+) -> list[Document]:
+    """Build bounded table documents while retaining source row coordinates."""
+    if not rows and header is None:
+        return []
+
+    header_text = header[3] if header else ""
+    output: list[Document] = []
+    batch: list[tuple[int, int, int, str]] = []
+
+    if len(header_text) + 2 > TABLE_CHUNK_MAX_CHARS:
+        fragment_size = TABLE_CHUNK_MAX_CHARS
+        for fragment_index, start in enumerate(range(0, len(header_text), fragment_size)):
+            output.append(
+                _document(
+                    header_text[start : start + fragment_size],
+                    source,
+                    section=section,
+                    chunk_type="table",
+                    source_row_start=header[0],
+                    source_row_end=header[0],
+                    source_line_start=header[1],
+                    source_line_end=header[2],
+                    header_row=header[0],
+                    header_fragment=fragment_index,
+                )
+            )
+        header_text = ""
+
+    def emit(
+        records: list[tuple[int, int, int, str]], *, include_header: bool = True
+    ) -> None:
+        content_rows = ([header_text] if include_header and header_text else [])
+        content_rows.extend(text for _, _, _, text in records)
+        if not content_rows:
+            return
+        metadata = {
+            "section": section,
+            "chunk_type": "table",
+            "source_row_start": records[0][0] if records else header[0],
+            "source_row_end": records[-1][0] if records else header[0],
+            "source_line_start": records[0][1] if records else header[1],
+            "source_line_end": records[-1][2] if records else header[2],
+        }
+        if header:
+            metadata["header_row"] = header[0]
+        output.append(_document("\n".join(content_rows), source, **metadata))
+
+    header_cost = len(header_text) + (1 if header_text else 0)
+    processed_rows = False
+    for row_number, line_start, line_end, row_text in rows:
+        processed_rows = True
+        row_cost = len(row_text) + (1 if batch or header_text else 0)
+        if batch and (
+            len(batch) >= TABLE_CHUNK_MAX_ROWS
+            or header_cost + sum(len(item[3]) + 1 for item in batch) + row_cost
+            > TABLE_CHUNK_MAX_CHARS
+        ):
+            emit(batch)
+            batch = []
+
+        available = TABLE_CHUNK_MAX_CHARS - header_cost - (1 if header_text else 0)
+        if len(row_text) > available:
+            if batch:
+                emit(batch)
+                batch = []
+            # Keep oversized records complete and traceable by splitting only their
+            # rendered text. Every fragment retains the original source row.
+            fragment_size = max(1, TABLE_CHUNK_MAX_CHARS - header_cost - 1)
+            fragments = [row_text[index : index + fragment_size]
+                         for index in range(0, len(row_text), fragment_size)]
+            for fragment_index, fragment in enumerate(fragments):
+                emit(
+                    [(row_number, line_start, line_end, fragment)],
+                    include_header=fragment_index == 0,
+                )
+            continue
+
+        batch.append((row_number, line_start, line_end, row_text))
+
+    if batch:
+        emit(batch)
+    elif header and not processed_rows:
+        emit([], include_header=True)
+    return output
+
+
 def _parse_workbook(path: Path, source: str) -> list[Document]:
     from openpyxl import load_workbook
 
     workbook = load_workbook(str(path), read_only=True, data_only=True)
     output: list[Document] = []
-    for sheet in workbook.worksheets:
-        rows = []
-        for row in sheet.iter_rows(values_only=True):
-            values = ["" if value is None else str(value) for value in row]
-            if any(values):
-                rows.append(" | ".join(values))
-        if rows:
-            output.append(
-                _document(
-                    "\n".join(rows), source, section=sheet.title, chunk_type="table"
-                )
-            )
+    try:
+        for sheet in workbook.worksheets:
+            sheet_rows = enumerate(sheet.iter_rows(values_only=True), start=1)
+            header = None
+            for row_number, row in sheet_rows:
+                check_cancelled()
+                values = ["" if value is None else str(value) for value in row]
+                if any(values):
+                    header = (row_number, row_number, row_number, " | ".join(values))
+                    break
+            if header is None:
+                continue
+
+            def data_rows():
+                for row_number, row in sheet_rows:
+                    check_cancelled()
+                    values = ["" if value is None else str(value) for value in row]
+                    if any(values):
+                        yield row_number, row_number, row_number, " | ".join(values)
+
+            output.extend(_table_documents(data_rows(), source, sheet.title, header))
+    finally:
+        workbook.close()
     return output
 
 
 def _parse_csv(path: Path, source: str) -> list[Document]:
     with path.open("r", encoding="utf-8-sig", newline="") as file:
-        rows = [" | ".join(row) for row in csv.reader(file)]
-    return [_document("\n".join(rows), source, section=path.stem, chunk_type="table")]
+        reader = csv.reader(file)
+        try:
+            header_values = next(reader)
+        except StopIteration:
+            return []
+        header_end_line = reader.line_num
+        header = (1, 1, header_end_line, " | ".join(header_values))
+
+        def table_rows() -> Iterable[tuple[int, int, int, str]]:
+            previous_physical_line = header_end_line
+            for logical_record, row in enumerate(reader, start=2):
+                check_cancelled()
+                end_line = reader.line_num
+                start_line = previous_physical_line + 1
+                previous_physical_line = end_line
+                normalized = [value.replace("\r\n", "\n").replace("\r", "\n") for value in row]
+                yield logical_record, start_line, end_line, " | ".join(normalized)
+
+        documents = _table_documents(table_rows(), source, path.stem, header)
+    for document in documents:
+        logical_start = document.metadata["source_row_start"]
+        logical_end = document.metadata["source_row_end"]
+        document.metadata["source_record_start"] = logical_start
+        document.metadata["source_record_end"] = logical_end
+    return documents
 
 
 def _parse_plain(path: Path, source: str) -> list[Document]:

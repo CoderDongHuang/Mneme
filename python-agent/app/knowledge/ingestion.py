@@ -23,6 +23,7 @@ from app.knowledge.index_payload import prepare_index_payload
 from app.knowledge.index_publication import publish_document_index
 
 logger = setup_logger("ingestion")
+EMBEDDING_BATCH_SIZE = 16
 
 
 def ingest_document(
@@ -60,7 +61,15 @@ def ingest_document(
 
     payload = prepare_index_payload(valid_chunks, document_id, generation, source, content_hash, indexed_at)
     check_cancelled()
-    vectors = embeddings(payload.documents)
+    vectors = []
+    for start in range(0, len(payload.documents), EMBEDDING_BATCH_SIZE):
+        check_cancelled()
+        batch = payload.documents[start : start + EMBEDDING_BATCH_SIZE]
+        batch_vectors = embeddings(batch)
+        if len(batch_vectors) != len(batch):
+            raise ValueError("Embedding 批次返回数量与输入不一致")
+        vectors.extend(batch_vectors)
+    check_cancelled()
     publish_document_index(
         user_id, kb_id, document_id, generation, payload, vectors, report,
         generations=generation_store, vectors_store=vector_store, lexical=lexical_index,
