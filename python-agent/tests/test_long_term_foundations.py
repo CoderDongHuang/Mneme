@@ -1,12 +1,16 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timezone
 from contextvars import ContextVar
 import sys
+from threading import Event, Lock
 
 import pytest
 
 import app.api.chat as chat_api
 import app.api.memory as memory_api
+import app.tools.registry as tool_registry_module
 from app.agents.trace_store import AgentTraceStore
 from app.api.chat_stream import _source_payload
 from app.api.knowledge import document_report
@@ -72,6 +76,9 @@ def test_tool_registry_lists_audited_tool_contracts():
 
     assert {"knowledge.retrieve", "memory.read", "memory.write"} <= set(tools)
     assert tools["knowledge.retrieve"]["audited"] is True
+    assert tools["knowledge.retrieve"]["retry_safe"] is True
+    assert tools["memory.read"]["retry_safe"] is True
+    assert tools["memory.write"]["retry_safe"] is False
     assert "user_id" in tools["memory.write"]["input_schema"]
 
 
@@ -235,6 +242,134 @@ def test_tool_registry_propagates_request_context_to_worker_thread():
         assert registry.execute("context.read", {}) == "trace-context"
     finally:
         request_context.reset(token)
+
+
+def test_tool_registry_timeout_does_not_retry_while_previous_handler_is_running(monkeypatch):
+    monkeypatch.setattr(
+        tool_registry_module,
+        "settings",
+        replace(settings, agent_tool_timeout_seconds=0.1, agent_tool_max_attempts=2),
+    )
+    registry = ToolRegistry()
+    entered = Event()
+    release = Event()
+    finished = Event()
+    late_completion_logged = Event()
+    invocation_lock = Lock()
+    invocation_count = 0
+    trace_statuses = []
+
+    def blocked_handler():
+        nonlocal invocation_count
+        with invocation_lock:
+            invocation_count += 1
+        entered.set()
+        assert release.wait(3)
+        finished.set()
+        return f"late-result-{invocation_count}"
+
+    registry.register(ToolSpec("qa.blocked", "blocked", {}, "test"), blocked_handler)
+
+    def record_trace(name, user_id, session_id, status, attempt, arguments, error=None):
+        trace_statuses.append(status)
+        if status == "late_completion":
+            late_completion_logged.set()
+
+    registry._trace = record_trace
+
+    try:
+        with pytest.raises(TimeoutError):
+            registry.execute("qa.blocked", {}, trace_user_id="u1", trace_session_id="s1")
+        assert entered.is_set()
+        assert invocation_count == 1
+    finally:
+        release.set()
+
+    assert finished.wait(3)
+    assert late_completion_logged.wait(3)
+    assert invocation_count == 1
+    assert trace_statuses == ["submitted", "timeout", "error", "late_completion"]
+    assert registry.execute("qa.blocked", {}) == "late-result-2"
+
+
+def test_tool_registry_bounds_running_and_queued_calls():
+    registry = ToolRegistry(max_workers=1, queue_capacity=1)
+    entered = Event()
+    second_submitted = Event()
+    release = Event()
+    activity_lock = Lock()
+    active_calls = 0
+    peak_active_calls = 0
+    submitted_calls = 0
+
+    def blocked_handler(value):
+        nonlocal active_calls, peak_active_calls
+        with activity_lock:
+            active_calls += 1
+            peak_active_calls = max(peak_active_calls, active_calls)
+        entered.set()
+        assert release.wait(3)
+        with activity_lock:
+            active_calls -= 1
+        return value
+
+    def record_submission(name, user_id, session_id, status, attempt, arguments, error=None):
+        nonlocal submitted_calls
+        if status == "submitted":
+            submitted_calls += 1
+            if submitted_calls == 2:
+                second_submitted.set()
+
+    registry._trace = record_submission
+    registry.register(ToolSpec("qa.queued", "queued", {"value": "integer"}, "test"), blocked_handler)
+
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        first = callers.submit(registry.execute, "qa.queued", {"value": 1})
+        try:
+            assert entered.wait(3)
+            second = callers.submit(registry.execute, "qa.queued", {"value": 2})
+            assert second_submitted.wait(3)
+            with pytest.raises(RuntimeError, match="执行容量已满"):
+                registry.execute("qa.queued", {"value": 3})
+        finally:
+            release.set()
+
+        assert first.result(3) == 1
+        assert second.result(3) == 2
+
+    assert peak_active_calls == 1
+
+
+def test_tool_registry_retries_only_explicitly_safe_failures(monkeypatch):
+    monkeypatch.setattr(
+        tool_registry_module,
+        "settings",
+        replace(settings, agent_tool_timeout_seconds=1, agent_tool_max_attempts=2),
+    )
+    registry = ToolRegistry(max_workers=1, queue_capacity=1)
+    retry_safe_calls = 0
+    unsafe_calls = 0
+
+    def retry_safe_handler():
+        nonlocal retry_safe_calls
+        retry_safe_calls += 1
+        if retry_safe_calls == 1:
+            raise RuntimeError("temporary read failure")
+        return "read result"
+
+    def unsafe_handler():
+        nonlocal unsafe_calls
+        unsafe_calls += 1
+        raise RuntimeError("write may have partially completed")
+
+    registry.register(ToolSpec("qa.read", "read", {}, "test", retry_safe=True), retry_safe_handler)
+    registry.register(ToolSpec("qa.write", "write", {}, "test"), unsafe_handler)
+
+    assert registry.execute("qa.read", {}) == "read result"
+    assert retry_safe_calls == 2
+    with pytest.raises(RuntimeError, match="partially completed"):
+        registry.execute("qa.write", {})
+    assert unsafe_calls == 1
 
 
 def test_tool_registry_enforces_scope_quota_and_approval(monkeypatch):

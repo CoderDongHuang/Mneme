@@ -32,6 +32,7 @@ class ToolSpec:
     quota_units: int = 1
     requires_approval: bool = False
     isolation_profile: str = "thread"
+    retry_safe: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,9 +69,12 @@ class SubprocessTool:
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, *, max_workers: int = 8, queue_capacity: int = 8) -> None:
+        if max_workers < 1 or queue_capacity < 0:
+            raise ValueError("工具执行容量必须为正数，队列容量不能为负数")
         self._tools: dict[str, tuple[ToolSpec, Callable]] = {}
-        self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="agent-tool")
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="agent-tool")
+        self._submission_slots = threading.BoundedSemaphore(max_workers + queue_capacity)
         self._lock = threading.Lock()
         self._usage: dict[tuple[str, str], tuple[str, int]] = {}
         self._approvals: dict[str, tuple[str, str, float]] = {}
@@ -127,6 +131,7 @@ class ToolRegistry:
                 "quota_units": spec.quota_units,
                 "requires_approval": spec.requires_approval,
                 "isolation_profile": spec.isolation_profile,
+                "retry_safe": spec.retry_safe,
             }
             for spec, _ in sorted(self._tools.values(), key=lambda item: item[0].name)
         ]
@@ -158,29 +163,73 @@ class ToolRegistry:
             raise PermissionError(f"工具 {name} 需要管理员审批")
         if spec.isolation_profile == "subprocess" and not isinstance(handler, SubprocessTool):
             raise RuntimeError(f"工具 {name} 缺少隔离进程适配器")
-        self._consume_quota(name, user_id, spec.quota_units)
-        attempts = settings.agent_tool_max_attempts
+        if not self._submission_slots.acquire(blocking=False):
+            error = RuntimeError("工具执行容量已满，请稍后重试")
+            self._trace(name, trace_user_id, trace_session_id, "rejected", 0, arguments, error)
+            raise error
+        try:
+            self._consume_quota(name, user_id, spec.quota_units)
+        except BaseException:
+            self._submission_slots.release()
+            raise
+
+        attempts = max(1, settings.agent_tool_max_attempts) if spec.retry_safe else 1
         last_error: Exception | None = None
         for attempt in range(1, attempts + 1):
+            if attempt > 1 and not self._submission_slots.acquire(blocking=False):
+                last_error = RuntimeError("工具执行容量已满，安全重试未提交")
+                self._trace(name, trace_user_id, trace_session_id, "rejected", attempt, arguments, last_error)
+                raise last_error
             context = copy_context()
             invocation = handler.execute if isinstance(handler, SubprocessTool) else handler
             invocation_args = (arguments,) if isinstance(handler, SubprocessTool) else ()
             invocation_kwargs = {} if isinstance(handler, SubprocessTool) else arguments
-            future = self._executor.submit(context.run, invocation, *invocation_args, **invocation_kwargs)
+            try:
+                future = self._executor.submit(context.run, invocation, *invocation_args, **invocation_kwargs)
+            except BaseException:
+                self._submission_slots.release()
+                raise
+            timed_out = threading.Event()
+
+            def release_submission_slot(
+                completed_future, *, submitted_attempt=attempt, timeout_event=timed_out
+            ):
+                self._submission_slots.release()
+                if not timeout_event.is_set():
+                    return
+                if completed_future.cancelled():
+                    self._trace(
+                        name, trace_user_id, trace_session_id, "cancelled", submitted_attempt, arguments
+                    )
+                    return
+                completion_error = completed_future.exception()
+                status = "late_error" if completion_error else "late_completion"
+                self._trace(
+                    name, trace_user_id, trace_session_id, status, submitted_attempt, arguments, completion_error
+                )
+
+            future.add_done_callback(release_submission_slot)
+            self._trace(name, trace_user_id, trace_session_id, "submitted", attempt, arguments)
             try:
                 result = future.result(timeout=max(0.1, settings.agent_tool_timeout_seconds))
                 self._trace(name, trace_user_id, trace_session_id, "ok", attempt, arguments)
                 return result
             except FutureTimeoutError:
+                timed_out.set()
                 future.cancel()
                 last_error = TimeoutError(
                     f"工具 {name} 超过 {settings.agent_tool_timeout_seconds:g} 秒未完成"
                 )
+                self._trace(name, trace_user_id, trace_session_id, "timeout", attempt, arguments, last_error)
+                self._trace(name, trace_user_id, trace_session_id, "error", attempt, arguments, last_error)
+                raise last_error from None
             except Exception as error:
                 last_error = error
+                if not spec.retry_safe or attempt == attempts:
+                    self._trace(name, trace_user_id, trace_session_id, "error", attempt, arguments, last_error)
+                    raise
             self._trace(name, trace_user_id, trace_session_id, "retry", attempt, arguments, last_error)
         assert last_error is not None
-        self._trace(name, trace_user_id, trace_session_id, "error", attempts, arguments, last_error)
         raise last_error
 
     def _valid_approval(self, token: str | None, name: str, user_id: str) -> bool:
@@ -345,6 +394,7 @@ tool_registry.register(
         },
         owner="knowledge",
         required_scopes=frozenset({"knowledge.read"}),
+        retry_safe=True,
     ),
     retrieve,
 )
@@ -355,6 +405,7 @@ tool_registry.register(
         input_schema={"user_id": "string", "category": "string"},
         owner="memory",
         required_scopes=frozenset({"memory.read"}),
+        retry_safe=True,
     ),
     memory_store.get_by_category,
 )
