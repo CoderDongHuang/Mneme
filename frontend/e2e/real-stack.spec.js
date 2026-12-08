@@ -99,3 +99,56 @@ test('真实注册、资料入库、检索引用和流式回答', async ({ page 
     await page.getByRole('button', { name: '关闭资料依据' }).click()
   }
 })
+
+test('双标签切换账号时隔离旧资料回包并重建账号页面状态', async ({ page }) => {
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+  const alice = await page.request.post('/api/v1/auth/register', {
+    data: { username: `tab_a_${suffix}`, password: `TabsA!${suffix}` },
+  })
+  const bob = await page.request.post('/api/v1/auth/register', {
+    data: { username: `tab_b_${suffix}`, password: `TabsB!${suffix}` },
+  })
+  expect(alice.ok()).toBeTruthy()
+  expect(bob.ok()).toBeTruthy()
+  const aliceAccount = (await alice.json()).data
+  const bobAccount = (await bob.json()).data
+
+  await page.request.post('/api/v1/auth/login', { data: { username: aliceAccount.username, password: `TabsA!${suffix}` } })
+  await page.addInitScript(value => localStorage.setItem('mneme_auth', JSON.stringify(value)), aliceAccount)
+  await page.goto('/chat')
+  await expect(page.locator('.profile-copy strong')).toHaveText(aliceAccount.username)
+
+  const delayedProfile = page.waitForRequest('**/api/v1/profile')
+  let releaseAliceResponse
+  let completeAliceProfile
+  const holdAliceResponse = new Promise(resolve => { releaseAliceResponse = resolve })
+  await page.route('**/api/v1/profile', async route => {
+    if (completeAliceProfile) {
+      await route.continue()
+      return
+    }
+    const response = await route.fetch()
+    completeAliceProfile = () => route.fulfill({ response })
+    await holdAliceResponse
+  })
+  const reloadWithDelayedProfile = page.reload()
+  await delayedProfile
+
+  const secondTab = await page.context().newPage()
+  await secondTab.goto('/chat')
+  await expect(secondTab.locator('.profile-copy strong')).toHaveText(aliceAccount.username)
+  await secondTab.evaluate(() => localStorage.removeItem('mneme_auth'))
+  await secondTab.goto('/auth')
+  await secondTab.getByPlaceholder('输入用户名', { exact: true }).fill(bobAccount.username)
+  await secondTab.getByPlaceholder('至少 8 个字符', { exact: true }).fill(`TabsB!${suffix}`)
+  await secondTab.getByRole('button', { name: '进入忆知', exact: true }).click()
+  await expect(secondTab).toHaveURL(/\/chat/)
+  await expect(page.locator('.profile-copy strong')).toHaveText(bobAccount.username)
+
+  await completeAliceProfile()
+  releaseAliceResponse()
+  await reloadWithDelayedProfile
+  await expect(page.locator('.profile-copy strong')).toHaveText(bobAccount.username)
+
+  await secondTab.close()
+})
