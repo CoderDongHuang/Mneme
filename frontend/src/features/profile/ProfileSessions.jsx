@@ -38,6 +38,7 @@ export default function ProfileSessions({ language, timezone, disabled = false }
     setRevoking(true); setActionError(''); setNotice('')
     try {
       await endpoints.revokeAuthSession(id)
+      try { await endpoints.profile() } catch { /* A revoked current session dispatches the global unauthorized event. */ }
       if (alive.current) {
         // The mutation succeeded even if the following list refresh fails.
         setSessions(items => items.filter(item => item.session_id !== id))

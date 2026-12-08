@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { endpoints } from '../api/client'
 import { AuthProvider, useAuth } from './AuthContext'
@@ -46,6 +46,70 @@ describe('AuthProvider', () => {
     expect(JSON.parse(localStorage.getItem('mneme_auth'))).toMatchObject({ userId: 3 })
 
     act(() => window.dispatchEvent(new Event('mneme:unauthorized')))
+    expect(screen.getByTestId('session')).toHaveTextContent('anonymous')
+    await waitFor(() => expect(localStorage.getItem('mneme_auth')).toBeNull())
+  })
+
+  it('switches to the session written by another tab', async () => {
+    localStorage.setItem('mneme_auth', JSON.stringify({ username: 'alice', userId: 3 }))
+    vi.spyOn(endpoints, 'profile')
+      .mockResolvedValueOnce({ username: 'alice', userId: 3, nickname: 'Alice', email: '', emailVerified: false, role: 'user' })
+      .mockResolvedValueOnce({ username: 'bob', userId: 8, nickname: 'Bob', email: '', emailVerified: false, role: 'user' })
+    render(<AuthProvider><SessionProbe /></AuthProvider>)
+
+    const bobSession = { username: 'bob', userId: 8 }
+    localStorage.setItem('mneme_auth', JSON.stringify(bobSession))
+    act(() => fireEvent(
+      window,
+      new StorageEvent('storage', {
+        key: 'mneme_auth',
+        newValue: JSON.stringify(bobSession),
+        storageArea: localStorage,
+      }),
+    ))
+
+    expect(screen.getByTestId('session')).toHaveTextContent('bob')
+    await waitFor(() => expect(endpoints.profile).toHaveBeenCalledTimes(2))
+  })
+
+  it('ignores a profile response from the previous account after a tab switch', async () => {
+    let resolveAliceProfile
+    const profile = vi.spyOn(endpoints, 'profile')
+      .mockImplementationOnce(() => new Promise(resolve => { resolveAliceProfile = resolve }))
+      .mockResolvedValueOnce({ username: 'bob', userId: 8, nickname: 'Bob', email: '', emailVerified: false, role: 'user' })
+    localStorage.setItem('mneme_auth', JSON.stringify({ username: 'alice', userId: 3 }))
+    render(<AuthProvider><SessionProbe /></AuthProvider>)
+    await waitFor(() => expect(profile).toHaveBeenCalledTimes(1))
+
+    const bobSession = { username: 'bob', userId: 8 }
+    localStorage.setItem('mneme_auth', JSON.stringify(bobSession))
+    act(() => fireEvent(
+      window,
+      new StorageEvent('storage', {
+        key: 'mneme_auth',
+        newValue: JSON.stringify(bobSession),
+        storageArea: localStorage,
+      }),
+    ))
+    await waitFor(() => expect(profile).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      resolveAliceProfile({ username: 'alice', userId: 3, nickname: 'Alice', email: '', emailVerified: false, role: 'admin' })
+    })
+    expect(screen.getByTestId('session')).toHaveTextContent('bob')
+    expect(screen.getByTestId('role')).not.toHaveTextContent('admin')
+  })
+
+  it.each(['logout', 'account deletion'])('clears the session when another tab removes it after %s', async () => {
+    localStorage.setItem('mneme_auth', JSON.stringify({ username: 'alice', userId: 3 }))
+    render(<AuthProvider><SessionProbe /></AuthProvider>)
+
+    localStorage.removeItem('mneme_auth')
+    act(() => fireEvent(
+      window,
+      new StorageEvent('storage', { key: 'mneme_auth', newValue: null, storageArea: localStorage }),
+    ))
+
     expect(screen.getByTestId('session')).toHaveTextContent('anonymous')
     await waitFor(() => expect(localStorage.getItem('mneme_auth')).toBeNull())
   })
