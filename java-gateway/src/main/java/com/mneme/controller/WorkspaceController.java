@@ -57,11 +57,16 @@ public class WorkspaceController {
         Resource resource = new FileSystemResource(path);
         MediaType contentType = MediaTypeFactory.getMediaType(path.getFileName().toString())
             .orElse(MediaType.APPLICATION_OCTET_STREAM);
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
             .contentType(contentType)
+            .header("X-Content-Type-Options", "nosniff")
             .header("Content-Disposition", ContentDisposition.inline()
-                .filename(path.getFileName().toString(), StandardCharsets.UTF_8).build().toString())
-            .body(resource);
+                .filename(path.getFileName().toString(), StandardCharsets.UTF_8).build().toString());
+        String filename = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (filename.endsWith(".html") || filename.endsWith(".htm")) {
+            response.header("Content-Security-Policy", "sandbox");
+        }
+        return response.body(resource);
     }
     @GetMapping("/tasks") public Result<List<Map<String, Object>>> tasks(@RequestAttribute("userId") Long userId) { return Result.success(workspace.tasks(userId)); }
     @PostMapping("/tasks/{taskId}/cancel") public Result<Map<String, Object>> cancel(@RequestAttribute("userId") Long userId, @PathVariable String taskId) { return Result.success(workspace.cancelTask(userId, taskId)); }

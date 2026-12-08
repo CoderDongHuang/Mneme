@@ -225,6 +225,85 @@ test('真实解析异常与恢复：扫描 OCR、复杂布局、损坏文件、�
   }
 })
 
+test('真实界面交互：HTML 原件隔离脚本和同源请求', async ({ page, playwright }) => {
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+  let auth
+  try {
+    auth = await data(await page.request.post('/api/v1/auth/register', {
+      data: { username: `htmlsandbox_${suffix}`, password: `Mneme_${suffix}!` },
+    }))
+    await page.addInitScript(value => localStorage.setItem('mneme_auth', JSON.stringify(value)), auth)
+    const marker = `html-script-${suffix}`
+    const kb = await data(await page.request.post('/api/v1/knowledge/base', {
+      data: { name: `HTML 隔离-${suffix}` },
+    }))
+    const upload = await page.request.post('/api/v1/knowledge/document/upload', {
+      multipart: { kbId: String(kb.id), file: { name: 'active-content.html', mimeType: 'text/html',
+        buffer: Buffer.from(`<!doctype html><title>not-run-yet</title><script>document.title="executed";fetch("/api/v1/workspace/metrics");fetch("/api/v1/workspace/plans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"${marker}",goal:"sandbox probe",cards:[]})});localStorage.setItem("${marker}","executed")</script><p>SAFE-HTML-CONTENT</p>`) } },
+    })
+    const document = await ready(page.request, (await data(upload)).id)
+    const htmlUrl = `/api/v1/workspace/documents/${document.id}/file`
+    const htmlResponse = await page.request.get(htmlUrl)
+    expect(htmlResponse.headers()['content-security-policy']).toBe('sandbox')
+    expect(htmlResponse.headers()['x-content-type-options']).toBe('nosniff')
+    const scriptRequests = []
+    page.context().on('request', request => {
+      if (['/api/v1/workspace/metrics', '/api/v1/workspace/plans'].some(endpoint => request.url().endsWith(endpoint))) {
+        scriptRequests.push(request.url())
+      }
+    })
+    const htmlPage = await page.context().newPage()
+    await htmlPage.goto(htmlUrl)
+    await expect(htmlPage.getByText('SAFE-HTML-CONTENT')).toBeVisible()
+    expect(await htmlPage.title()).toBe('not-run-yet')
+    expect(scriptRequests).toEqual([])
+    await expect(htmlPage.evaluate(key => localStorage.getItem(key), marker)).rejects.toThrow(/SecurityError|denied/i)
+    await htmlPage.close()
+    expect((await data(await page.request.get('/api/v1/workspace/plans'))).some(plan => plan.title === marker)).toBe(false)
+    const versions = await data(await page.request.get(`/api/v1/knowledge/document/${document.id}/versions`))
+    const hash = versions[0].sha256
+    await data(await page.request.post(`/api/v1/knowledge/document/${document.id}/replace`, {
+      multipart: { file: { name: 'replacement.txt', mimeType: 'text/plain', buffer: Buffer.from('Replacement plain text.') } },
+    }))
+    await ready(page.request, document.id)
+    const historicalUrl = `${htmlUrl}?sha256=${hash}`
+    const historical = await page.request.get(historicalUrl)
+    expect(historical.headers()['content-security-policy']).toBe('sandbox')
+    expect(await historical.text()).toContain('SAFE-HTML-CONTENT')
+    const historicalPage = await page.context().newPage()
+    await historicalPage.goto(historicalUrl)
+    await expect(historicalPage.getByText('SAFE-HTML-CONTENT')).toBeVisible()
+    expect(await historicalPage.title()).toBe('not-run-yet')
+    await expect(historicalPage.evaluate(key => localStorage.getItem(key), marker)).rejects.toThrow(/SecurityError|denied/i)
+    await historicalPage.close()
+    expect(scriptRequests).toEqual([])
+    const plain = await page.request.get(htmlUrl)
+    expect(plain.headers()['content-type']).toContain('text/plain')
+    expect(await plain.text()).toBe('Replacement plain text.')
+    for (const extension of ['pdf', 'docx']) {
+      const name = `rag-fixture.${extension}`
+      const buffer = fs.readFileSync(path.resolve('../test-fixtures', name))
+      const uploaded = await data(await page.request.post('/api/v1/knowledge/document/upload', {
+        multipart: { kbId: String(kb.id), file: { name, mimeType: 'application/octet-stream', buffer } },
+      }))
+      await ready(page.request, uploaded.id)
+      const original = await page.request.get(`/api/v1/workspace/documents/${uploaded.id}/file`)
+      expect(original.ok()).toBe(true)
+      expect(original.headers()['content-disposition']).toMatch(/^inline;/)
+      expect(original.headers()['x-content-type-options']).toBe('nosniff')
+      expect(await original.body()).toEqual(buffer)
+    }
+    const anonymous = await playwright.request.newContext({ baseURL: process.env.MNEME_E2E_BASE_URL })
+    try {
+      expect((await anonymous.get(historicalUrl)).status()).toBe(401)
+    } finally {
+      await anonymous.dispose()
+    }
+  } finally {
+    if (auth) await data(await page.request.delete('/api/v1/profile/account'))
+  }
+})
+
 test('真实界面交互：标签、筛选、空结果、切换知识库与配置诊断', async ({ page }) => {
   const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
   const auth = await data(await page.request.post('/api/v1/auth/register', {
