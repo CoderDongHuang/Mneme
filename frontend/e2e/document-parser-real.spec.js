@@ -38,7 +38,7 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
       await expect.poll(async () => (await api('get', `/knowledge/document/${doc.id}/status`)).status,
         { timeout: 90_000, intervals: [1000, 2000] }).toMatch(/^(ready|partial)$/)
       const preview = await api('get', `/workspace/documents/${doc.id}/preview`)
-      expect(preview.parse_report.parser_version).toBe('mneme-structured-v5')
+      expect(preview.parse_report.parser_version).toBe('mneme-structured-v6')
       expect(preview.parse_report.chunks.length).toBeGreaterThan(0)
       expect(preview.parse_report.chunks.some(chunk => chunk.content.includes('QZ-7294'))).toBe(true)
       expect(preview.parse_report.pages.every(page => page.page > 0)).toBe(true)
@@ -61,6 +61,39 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
       examples: expect.arrayContaining([expect.objectContaining({ sheet: 'FormulaChart', cell: 'D2', formula: '=C2/B2' })]),
     }))
     expect(formulaPreview.parse_report.chunks.some(chunk => chunk.content.includes('D2 =C2/B2 [无缓存结果]'))).toBe(true)
+    const orderedDocument = await api('post', '/knowledge/document/upload', { multipart: {
+      kbId: String(kb.id), file: {
+        name: 'docx-body-order.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        buffer: fs.readFileSync('../test-fixtures/docx-body-order.docx'),
+      },
+    } })
+    await expect.poll(async () => (await api('get', `/knowledge/document/${orderedDocument.id}/status`)).status,
+      { timeout: 90_000, intervals: [1000, 2000] }).toBe('ready')
+    const orderedPreview = await api('get', `/workspace/documents/${orderedDocument.id}/preview`)
+    const orderedContents = [
+      'Alpha storage policy', 'Alpha introduction before the limit table.', 'Alpha limit | 17 units',
+      'Alpha explanation after the limit table.', 'Alpha exception | 3 units',
+      'Cell before nested table\nNested evidence | NEST-8421\nCell after nested table',
+      'Beta storage policy', 'Beta introduction before the limit table.', 'Beta limit | 29 units', 'Beta closing paragraph.',
+    ]
+    expect(orderedPreview.parse_report.chunks.map(chunk => chunk.content)).toEqual(orderedContents)
+    expect(orderedPreview.parse_report.pages.flatMap(page => page.blocks).map(block => block.section)).toEqual([
+      ...Array(6).fill('Alpha storage policy'), ...Array(4).fill('Beta storage policy'),
+    ])
+    const retrieval = await api('get', `/workspace/retrieval/debug?kbId=${kb.id}&query=NEST-8421&documentIds=doc_${orderedDocument.id}`)
+    const evidence = retrieval.chunks.find(chunk => chunk.content.includes('NEST-8421'))
+    expect(evidence.content).toBe(orderedContents[5])
+    expect(evidence.metadata.section).toBe('Alpha storage policy')
+    expect(evidence.metadata.content_sha256).toMatch(/^[a-f0-9]{64}$/)
+    const quiz = await api('post', '/workspace/quizzes/generate', { data: { kb_id: kb.id, topic: 'NEST-8421' } })
+    const submission = await api('post', `/workspace/quizzes/${quiz.id}/submit`, { data: { request_id: randomUUID(), answers: [] } })
+    const quizEvidence = submission.feedback.find(item => item.evidence.includes('NEST-8421'))
+    expect(quizEvidence.evidence).toBe(orderedContents[5])
+    expect(quizEvidence.source.section).toBe('Alpha storage policy')
+    expect(quizEvidence.source.document_id).toBe(`doc_${orderedDocument.id}`)
+    expect(quizEvidence.source.content_sha256).toBe(evidence.metadata.content_sha256)
+    const attempts = await api('get', `/workspace/quizzes/${quiz.id}/attempts`)
+    expect(JSON.parse(attempts[0].feedback_json)).toEqual(submission.feedback)
     const scan = await api('post', '/knowledge/document/upload', { multipart: {
       kbId: String(kb.id), file: { name: 'scanned-acceptance.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync('../test-fixtures/scanned-acceptance.pdf') },
     } })

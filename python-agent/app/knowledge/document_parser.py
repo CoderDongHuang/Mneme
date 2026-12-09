@@ -18,7 +18,7 @@ from app.knowledge.cancellation import check_cancelled, IngestionCancelled, Inge
 from app.knowledge.ocr import recognize_image
 
 logger = setup_logger("ingestion")
-PARSER_VERSION = "mneme-structured-v5"
+PARSER_VERSION = "mneme-structured-v6"
 TABLE_CHUNK_MAX_CHARS = 1200
 TABLE_CHUNK_MAX_ROWS = 50
 SUPPORTED_EXTENSIONS = {
@@ -286,33 +286,55 @@ def _parse_pdf(path: Path, source: str) -> list[Document]:
     return sorted(documents, key=lambda item: not bool(item.page_content))
 
 
+def _docx_table_text(table) -> str:
+    from docx.text.paragraph import Paragraph
+
+    rows = []
+    for row in table.rows:
+        check_cancelled()
+        cells = []
+        for cell in row.cells:
+            check_cancelled()
+            parts = []
+            for block in cell.iter_inner_content():
+                check_cancelled()
+                text = (
+                    block.text.strip()
+                    if isinstance(block, Paragraph)
+                    else _docx_table_text(block)
+                )
+                if text:
+                    parts.append(text)
+            cells.append("\n".join(parts))
+        rows.append(" | ".join(cells))
+    return "\n".join(rows)
+
+
 def _parse_docx(path: Path, source: str) -> list[Document]:
     from docx import Document as DocxDocument
+    from docx.table import Table
 
     docx = DocxDocument(str(path))
     output: list[Document] = []
     section = ""
-    for paragraph in docx.paragraphs:
+    table_index = 0
+    for block in docx.iter_inner_content():
         check_cancelled()
-        text = paragraph.text.strip()
+        if isinstance(block, Table):
+            table_index += 1
+            output.append(_document(
+                _docx_table_text(block), source,
+                section=section or f"表格 {table_index}", chunk_type="table",
+            ))
+            continue
+        text = block.text.strip()
         if not text:
             continue
-        style = paragraph.style.name.lower() if paragraph.style else ""
+        style = block.style.name.lower() if block.style else ""
         chunk_type = "title" if "heading" in style or "标题" in style else "text"
         if chunk_type == "title":
             section = text
         output.append(_document(text, source, section=section, chunk_type=chunk_type))
-    for index, table in enumerate(docx.tables, start=1):
-        check_cancelled()
-        rows = []
-        for row in table.rows:
-            check_cancelled()
-            rows.append(" | ".join(cell.text.strip() for cell in row.cells))
-        output.append(
-            _document(
-                "\n".join(rows), source, section=f"表格 {index}", chunk_type="table"
-            )
-        )
     return output
 
 
