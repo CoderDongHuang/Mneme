@@ -219,9 +219,10 @@ test('formula cache diagnostics show the formula location and calculation bounda
     }),
   }])
   render(<KnowledgePage />)
-  await screen.findByRole('button', { name: 'formula.xlsx' })
-  fireEvent.click(screen.getByRole('button', { name: '文档操作：formula.xlsx' }))
-  fireEvent.click(screen.getByText('解析报告'))
+  const documentButton = await screen.findByRole('button', { name: 'formula.xlsx' })
+  const row = documentButton.closest('.document-row')
+  fireEvent.click(within(row).getByText('···'))
+  fireEvent.click(within(row).getByText('解析报告'))
 
   expect(screen.getByText(/Excel 公式仅展示文件中保存的缓存结果/)).toBeVisible()
   expect(screen.getByText(/公式没有已保存的缓存结果/)).toBeVisible()
