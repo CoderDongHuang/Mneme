@@ -560,7 +560,8 @@ def _parse_workbook(path: Path, source: str) -> list[Document]:
                             code = "formula_cache_missing"
                         else:
                             cached_value = cache["cached_value"]
-                            if cache["cached_type"] == "b":
+                            raw_cached_value = cached_value
+                            if cache["cached_type"] == "b" and cached_value in {"0", "1"}:
                                 cached_value = "TRUE" if cached_value == "1" else "FALSE"
                             values.append(
                                 f"{cell.coordinate} {formula_text} [缓存值: {cached_value}]"
@@ -576,7 +577,7 @@ def _parse_workbook(path: Path, source: str) -> list[Document]:
                                 else:
                                     if not numeric_value.is_finite():
                                         code = "formula_cache_invalid"
-                            elif cache["cached_type"] == "b" and cached_value not in {"0", "1"}:
+                            elif cache["cached_type"] == "b" and raw_cached_value not in {"0", "1"}:
                                 code = "formula_cache_invalid"
                         if code:
                             warning = formula_warnings.setdefault(

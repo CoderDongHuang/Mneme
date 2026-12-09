@@ -19,6 +19,9 @@ def _formula_workbook(path):
     sheet.append(["external", 9, "='[External.xlsx]Sheet1'!A1"])
     sheet.append(["error", 0, "=B5/0"])
     sheet.append(["invalid", 3, "=B6*2"])
+    sheet.append(["true", 1, "=B7>0"])
+    sheet.append(["false", 0, "=B8>0"])
+    sheet.append(["invalid boolean", 1, "=B9>0"])
     workbook.save(path)
     workbook.close()
 
@@ -41,6 +44,9 @@ def _formula_workbook(path):
     cells["C5"].attrib["t"] = "e"
     cells["C5"].find("main:v", namespace).text = "#DIV/0!"
     cells["C6"].find("main:v", namespace).text = "not-a-number"
+    for reference, cached_value in {"C7": "1", "C8": "0", "C9": "2"}.items():
+        cells[reference].attrib["t"] = "b"
+        cells[reference].find("main:v", namespace).text = cached_value
     members[sheet_path] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
     replacement = path.with_suffix(".rewritten.xlsx")
@@ -62,6 +68,9 @@ def test_formula_cache_values_and_missing_formula_diagnostics_are_reported(tmp_p
     assert "C4 ='[External.xlsx]Sheet1'!A1 [缓存值: 99]" in content
     assert "C5 =B5/0 [缓存值: #DIV/0!]" in content
     assert "C6 =B6*2 [缓存值: not-a-number]" in content
+    assert "C7 =B7>0 [缓存值: TRUE]" in content
+    assert "C8 =B8>0 [缓存值: FALSE]" in content
+    assert "C9 =B9>0 [缓存值: 2]" in content
     assert all(document.metadata["section"] == "Metrics" for document in parsed)
 
     report = {}
@@ -69,7 +78,7 @@ def test_formula_cache_values_and_missing_formula_diagnostics_are_reported(tmp_p
 
     assert report["status"] == "partial"
     assert report["formula_calculation"] == "cached_values_only"
-    assert report["formula_count"] == 5
+    assert report["formula_count"] == 8
     assert report["warnings"] == [
         {
             "page": 0,
@@ -94,11 +103,17 @@ def test_formula_cache_values_and_missing_formula_diagnostics_are_reported(tmp_p
         {
             "page": 0,
             "code": "formula_cache_invalid",
-            "count": 1,
-            "examples": [{
-                "sheet": "Metrics", "cell": "C6", "formula": "=B6*2",
-                "formula_truncated": False,
-            }],
+            "count": 2,
+            "examples": [
+                {
+                    "sheet": "Metrics", "cell": "C6", "formula": "=B6*2",
+                    "formula_truncated": False,
+                },
+                {
+                    "sheet": "Metrics", "cell": "C9", "formula": "=B9>0",
+                    "formula_truncated": False,
+                },
+            ],
             "examples_truncated": False,
         },
     ]
