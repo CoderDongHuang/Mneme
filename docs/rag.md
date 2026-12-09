@@ -92,7 +92,7 @@ python python-agent/scripts/evaluate_rag.py --input-cost-per-million 0.15
 
 来源携带 SHA-256，打开原文时按 hash 选择对应文件、报告和页图；旧版本报告缺失会说明，未知 hash 拒绝。parser v3 提供有界逐页文字/文字层、OCR 区域置信度、正文/表格块和 chunk 摘要；达到预算标记截断。重复内容仅在原生文字页顶部/底部区域推断页眉页脚，不删除扫描页重复正文。
 
-运行中入库支持协作取消：检查解析、OCR/模型调用前后与索引阶段，Python 退出后清理再落库；重试用新 job ID。活动锁为 UUID owner 的 60 秒 Redis 租约，每 20 秒续租；续租与释放使用 owner 比较 Lua，每个处理检查点也校验 owner。Embedding 在存储锁外生成，确认租约后还必须取得持久 generation 写锁并核验版本，才可修改索引。续租失败停止后续处理，进程强杀后最多一个 TTL 释放 Redis 租约，数据库事务由连接退出回滚。外部调用仍须返回或超时；跨存储整体原子性不保证。不要强删仍在运行的任务锁。
+运行中入库支持协作取消：解析入口、DOCX 段落/表格行、PPTX 幻灯片/形状/表格行、Excel/CSV 数据行、Office 图片读取与视觉调用前后，以及 OCR 和索引阶段均检查取消状态及 Redis 租约 owner。Office 视觉请求超时为 60 秒且不由 SDK 自动重试；已发出的同步请求不能被解析线程强行中断，返回或超时后检查租约并丢弃迟到结果。任务失败后按上传所有权清理本次临时文件；重试用新 job ID。活动锁为 UUID owner 的 60 秒 Redis 租约，每 20 秒续租；续租与释放使用 owner 比较 Lua。Embedding 在存储锁外生成，确认租约后还必须取得持久 generation 写锁并核验版本，才可修改索引。续租失败停止后续处理，进程强杀后最多一个 TTL 释放 Redis 租约，数据库事务由连接退出回滚。跨存储整体原子性不保证。不要强删仍在运行的任务锁。
 
 真实模型裁判对 expected_answer_points 逐项语义评分，保留 index/matched/reason 与 coverage（scoring version 1）。要点缺失、重复索引或无理由拒绝通过。比较报告额外检查模型配置、QA/核验摘要与评分版本；瞬时熔断计数不参与版本一致性判断。小样本裁判仍非人工质量保证。
 
