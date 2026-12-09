@@ -5,12 +5,26 @@ from app.knowledge.document_parser import PARSER_VERSION
 def build_ingestion_report(parsed, valid_chunks, content_hash, indexed_at, report):
     if report is None:
         return
-    warnings = [item.metadata["parse_warning"] for item in parsed if "parse_warning" in item.metadata]
+    warnings = [
+        warning
+        for item in parsed
+        for warning in (
+            ([item.metadata["parse_warning"]] if "parse_warning" in item.metadata else [])
+            + item.metadata.get("parse_warnings", [])
+        )
+    ]
     page_previews = {item.metadata["page_preview"]["page"]: item.metadata["page_preview"]
                      for item in parsed if "page_preview" in item.metadata}
     report.update({"parser_version": PARSER_VERSION, "content_sha256": content_hash,
                    "indexed_at": indexed_at, "warnings": warnings,
                    "status": "partial" if warnings else "done"})
+    formula_metadata = next(
+        (item.metadata for item in parsed if "formula_calculation" in item.metadata),
+        None,
+    )
+    if formula_metadata is not None:
+        report["formula_calculation"] = formula_metadata["formula_calculation"]
+        report["formula_count"] = formula_metadata["formula_count"]
     budget = 2_000_000
     for item in parsed:
         if not item.page_content.strip():
