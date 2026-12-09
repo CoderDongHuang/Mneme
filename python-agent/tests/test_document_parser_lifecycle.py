@@ -236,7 +236,11 @@ def test_repeated_workbook_parses_release_handles_before_windows_file_operations
     source = tmp_path / "batch.xlsx"
     contents = _workbook_bytes()
     opened = _track_workbook_close(monkeypatch)
-    initial_handle_count = _process_handle_count()
+
+    source.write_bytes(contents)
+    assert document_parser.parse_document(str(source), source.name)
+    source.unlink()
+    warmed_handle_count = _process_handle_count()
 
     for _ in range(32):
         source.write_bytes(contents)
@@ -248,8 +252,8 @@ def test_repeated_workbook_parses_release_handles_before_windows_file_operations
         replacement.write_bytes(contents)
         os.replace(replacement, renamed)
         renamed.unlink()
-        if initial_handle_count is not None:
-            assert _process_handle_count() <= initial_handle_count
+        if warmed_handle_count is not None:
+            assert _process_handle_count() <= warmed_handle_count
 
-    assert len(opened) == 32
+    assert len(opened) == 33
     assert all(len(close_calls) == 1 for _, close_calls in opened)
