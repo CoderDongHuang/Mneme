@@ -484,25 +484,29 @@ def _parse_workbook(path: Path, source: str) -> list[Document]:
     try:
         for sheet in workbook.worksheets:
             check_cancelled()
-            sheet_rows = enumerate(sheet.iter_rows(values_only=True), start=1)
-            header = None
-            for row_number, row in sheet_rows:
-                check_cancelled()
-                values = ["" if value is None else str(value) for value in row]
-                if any(values):
-                    header = (row_number, row_number, row_number, " | ".join(values))
-                    break
-            if header is None:
-                continue
-
-            def data_rows():
+            row_iterator = sheet.iter_rows(values_only=True)
+            sheet_rows = enumerate(row_iterator, start=1)
+            try:
+                header = None
                 for row_number, row in sheet_rows:
                     check_cancelled()
                     values = ["" if value is None else str(value) for value in row]
                     if any(values):
-                        yield row_number, row_number, row_number, " | ".join(values)
+                        header = (row_number, row_number, row_number, " | ".join(values))
+                        break
+                if header is None:
+                    continue
 
-            output.extend(_table_documents(data_rows(), source, sheet.title, header))
+                def data_rows():
+                    for row_number, row in sheet_rows:
+                        check_cancelled()
+                        values = ["" if value is None else str(value) for value in row]
+                        if any(values):
+                            yield row_number, row_number, row_number, " | ".join(values)
+
+                output.extend(_table_documents(data_rows(), source, sheet.title, header))
+            finally:
+                row_iterator.close()
     finally:
         workbook.close()
     return output
