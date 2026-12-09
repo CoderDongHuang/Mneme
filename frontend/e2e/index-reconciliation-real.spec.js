@@ -166,7 +166,7 @@ if not restore: assert not p.exists()
     removeFault()
     if (sourceHeld) holdSource(sourcePath, true)
     await api('delete', '/profile/account')
-    await expect.poll(() => python(`import sys,sqlite3\nfrom app.core.config import settings\nfrom app.knowledge.vector_store import vector_store\nwith sqlite3.connect(settings.lexical_index_path) as c: n=c.execute('SELECT COUNT(*) FROM lexical_chunks WHERE user_id=?',(sys.argv[1],)).fetchone()[0]\nprint(str(n)+':'+str(len(vector_store.list_user_collections(sys.argv[1]))))`, user).split('\n').at(-1),
+    await expect.poll(() => python(`import sys,sqlite3\nfrom qdrant_client.http.exceptions import UnexpectedResponse\nfrom app.core.config import settings\nfrom app.knowledge.vector_store import vector_store\nwith sqlite3.connect(settings.lexical_index_path) as c: n=c.execute('SELECT COUNT(*) FROM lexical_chunks WHERE user_id=?',(sys.argv[1],)).fetchone()[0]\nowned=0\nfor client in vector_store.clients:\n for item in client.raw.get_collections().collections:\n  try: info=client.raw.get_collection(item.name)\n  except UnexpectedResponse as error:\n   if error.status_code==404: continue\n   raise\n  if str((info.config.metadata or {}).get('user_id',''))==sys.argv[1]: owned+=1\nprint(str(n)+':'+str(owned))`, user).split('\n').at(-1),
       { timeout: 60000, intervals: [1000, 2000] }).toBe('0:0')
   }
 })
