@@ -137,6 +137,9 @@ def test_workbook_closes_when_iteration_cell_read_or_document_creation_fails(
                 def __init__(self):
                     self.read_only = original.read_only
 
+                def __getattr__(self, name):
+                    return getattr(original, name)
+
                 @property
                 def worksheets(self):
                     yield original.worksheets[0]
