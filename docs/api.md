@@ -147,7 +147,7 @@ SSE 事件：
 - `GET /workspace/documents/{id}/tags` 与 `PUT /workspace/documents/{id}/tags`：读写当前用户文档标签，请求体为字符串数组；空数组清空。
 - `GET /workspace/retrieval/debug?kbId=...&query=...&topK=...`：支持重复查询参数 `documentIds`/`tags` 及 `dateFrom`/`dateTo`，权限和筛选语义与聊天相同。
 - `GET /workspace/documents/{id}/preview`、`GET /workspace/documents/{id}/file`、`GET /workspace/documents/{id}/pages/{page}`：可传 `sha256`（64 位十六进制）精确选择版本；页图为 PNG。无 hash 选择当前文件；未知版本返回 400。历史版本缺解析报告明确提示，不返回当前报告冒充历史。
-- 解析报告的 `pages` 含文字层、页尺寸、文本、正文/表格块与 OCR 区域（坐标、文字、0–1 置信度），`chunks` 是有界摘要；达到体积预算标记 `preview_truncated`。复杂 OCR 结果需核对原图。
+- 解析报告的 `pages` 含文字层、页尺寸、文本、正文/表格块与 OCR 区域（坐标、文字、0–1 置信度），`chunks` 是有界摘要；达到体积预算标记 `preview_truncated`。Excel 报告用 `formula_calculation: "cached_values_only"` 和 `formula_count` 声明公式处理边界；`formula_cache_missing`、`formula_cache_error` 和 `formula_cache_invalid` 警告包含计数及至多 10 个工作表/单元格/公式示例。Excel 公式只保留原表达式和文件中实际保存的缓存值，不执行公式计算，缺失或无效缓存会使文档状态为 `partial`。复杂 OCR 结果需核对原图。
 - `POST /workspace/tasks/{taskId}/cancel`：等待中或运行中入库任务协作取消；请求成功不等于已完成清理，轮询任务到 `cancelled`。`POST /workspace/tasks/{taskId}/retry` 重试取消任务返回新的 task_id；活动任务拒绝并发替换/重解析/删除/恢复。
 - `GET /workspace/metrics`：读取当前学习指标，并写入当天用户快照；响应同时包含近 30 天 `history`。
 - `GET /workspace/metrics/history?days=30`：读取 7 至 365 天按用户隔离的指标趋势。

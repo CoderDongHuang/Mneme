@@ -1,6 +1,8 @@
 """Structured document parsing, independent of indexing and publication."""
 
 import csv
+from decimal import Decimal, InvalidOperation
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from html.parser import HTMLParser
@@ -16,7 +18,7 @@ from app.knowledge.cancellation import check_cancelled, IngestionCancelled, Inge
 from app.knowledge.ocr import recognize_image
 
 logger = setup_logger("ingestion")
-PARSER_VERSION = "mneme-structured-v4"
+PARSER_VERSION = "mneme-structured-v5"
 TABLE_CHUNK_MAX_CHARS = 1200
 TABLE_CHUNK_MAX_ROWS = 50
 SUPPORTED_EXTENSIONS = {
@@ -476,39 +478,149 @@ def _table_documents(
     return output
 
 
+def _iter_formula_cache_rows(archive, worksheet_path: str):
+    """Yield formula cache values one worksheet row at a time."""
+    with archive.open(worksheet_path) as worksheet_xml:
+        events = ET.iterparse(worksheet_xml, events=("start", "end"))
+        _, root = next(events)
+        for event, element in events:
+            if event != "end" or not element.tag.endswith("}row"):
+                continue
+            row_number = int(element.attrib.get("r", "0"))
+            formulas = {}
+            for cell in element:
+                if not cell.tag.endswith("}c"):
+                    continue
+                formula = next(
+                    (child for child in cell if child.tag.endswith("}f")), None
+                )
+                if formula is None:
+                    continue
+                value = next(
+                    (child for child in cell if child.tag.endswith("}v")), None
+                )
+                formulas[cell.attrib["r"]] = {
+                    "has_cached_value": value is not None and (
+                        value.text is not None or cell.attrib.get("t") == "str"
+                    ),
+                    "cached_value": "" if value is None else value.text or "",
+                    "cached_type": cell.attrib.get("t", "n"),
+                }
+            yield row_number, formulas
+            element.clear()
+            root.clear()
+
+
+def _formula_expression(value) -> str:
+    expression = getattr(value, "text", value)
+    expression = str(expression)
+    return expression if expression.startswith("=") else f"={expression}"
+
+
 def _parse_workbook(path: Path, source: str) -> list[Document]:
     from openpyxl import load_workbook
 
-    workbook = load_workbook(str(path), read_only=True, data_only=True)
+    workbook = load_workbook(str(path), read_only=True, data_only=False)
     output: list[Document] = []
+    formula_count = 0
+    formula_warnings = {}
     try:
         for sheet in workbook.worksheets:
             check_cancelled()
-            row_iterator = sheet.iter_rows(values_only=True)
+            cache_rows = _iter_formula_cache_rows(
+                workbook._archive, sheet._worksheet_path
+            )
+            cache_row = next(cache_rows, None)
+            row_iterator = sheet.iter_rows(values_only=False)
             sheet_rows = enumerate(row_iterator, start=1)
             try:
-                header = None
-                for row_number, row in sheet_rows:
-                    check_cancelled()
-                    values = ["" if value is None else str(value) for value in row]
-                    if any(values):
-                        header = (row_number, row_number, row_number, " | ".join(values))
-                        break
-                if header is None:
-                    continue
+                def render_row(row_number, row):
+                    nonlocal cache_row, formula_count
+                    while cache_row is not None and cache_row[0] < row_number:
+                        cache_row = next(cache_rows, None)
+                    cached_formulas = (
+                        cache_row[1]
+                        if cache_row is not None and cache_row[0] == row_number
+                        else {}
+                    )
+                    values = []
+                    for cell in row:
+                        value = cell.value
+                        if cell.data_type != "f":
+                            values.append("" if value is None else str(value))
+                            continue
 
-                def data_rows():
+                        formula_count += 1
+                        formula_text = _formula_expression(cell.value)
+                        cache = cached_formulas.get(cell.coordinate, {})
+                        if not cache.get("has_cached_value", False):
+                            values.append(
+                                f"{cell.coordinate} {formula_text} [无缓存结果]"
+                            )
+                            code = "formula_cache_missing"
+                        else:
+                            cached_value = cache["cached_value"]
+                            if cache["cached_type"] == "b":
+                                cached_value = "TRUE" if cached_value == "1" else "FALSE"
+                            values.append(
+                                f"{cell.coordinate} {formula_text} [缓存值: {cached_value}]"
+                            )
+                            code = None
+                            if cache["cached_type"] == "e":
+                                code = "formula_cache_error"
+                            elif cache["cached_type"] == "n":
+                                try:
+                                    numeric_value = Decimal(cached_value)
+                                except InvalidOperation:
+                                    code = "formula_cache_invalid"
+                                else:
+                                    if not numeric_value.is_finite():
+                                        code = "formula_cache_invalid"
+                            elif cache["cached_type"] == "b" and cached_value not in {"0", "1"}:
+                                code = "formula_cache_invalid"
+                        if code:
+                            warning = formula_warnings.setdefault(
+                                code, {"count": 0, "examples": []}
+                            )
+                            warning["count"] += 1
+                            if len(warning["examples"]) < 10:
+                                warning["examples"].append({
+                                    "sheet": sheet.title,
+                                    "cell": cell.coordinate,
+                                    "formula": formula_text[:300],
+                                    "formula_truncated": len(formula_text) > 300,
+                                })
+                    return values
+
+                def table_rows():
                     for row_number, row in sheet_rows:
                         check_cancelled()
-                        values = ["" if value is None else str(value) for value in row]
+                        values = render_row(row_number, row)
                         if any(values):
                             yield row_number, row_number, row_number, " | ".join(values)
 
-                output.extend(_table_documents(data_rows(), source, sheet.title, header))
+                rows = table_rows()
+                first_row = next(rows, None)
+                if first_row is None:
+                    continue
+                output.extend(_table_documents(rows, source, sheet.title, first_row))
             finally:
                 row_iterator.close()
+                cache_rows.close()
     finally:
         workbook.close()
+    if output:
+        output[0].metadata["formula_calculation"] = "cached_values_only"
+        output[0].metadata["formula_count"] = formula_count
+        output[0].metadata["parse_warnings"] = [
+            {
+                "page": 0,
+                "code": code,
+                **details,
+                "examples_truncated": details["count"] > len(details["examples"]),
+            }
+            for code, details in formula_warnings.items()
+        ]
     return output
 
 

@@ -3,6 +3,7 @@
 import ctypes
 import os
 from io import BytesIO
+from types import SimpleNamespace
 from zipfile import BadZipFile
 
 import pytest
@@ -151,8 +152,14 @@ def test_workbook_closes_when_iteration_cell_read_or_document_creation_fails(
         monkeypatch.setattr("openpyxl.load_workbook", tracked_load_workbook)
     elif failure_point == "cell":
         def fail_cell_iteration(*args, **kwargs):
-            yield ("id", "value")
-            yield (1, "first data row")
+            yield (
+                SimpleNamespace(value="id", data_type="s"),
+                SimpleNamespace(value="value", data_type="s"),
+            )
+            yield (
+                SimpleNamespace(value=1, data_type="n"),
+                SimpleNamespace(value="first data row", data_type="s"),
+            )
             raise RuntimeError("injected cell iteration failure")
 
         # The real worksheet is installed after load_workbook returns.

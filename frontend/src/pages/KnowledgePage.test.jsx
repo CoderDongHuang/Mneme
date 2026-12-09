@@ -199,6 +199,35 @@ test.each(['null', '[]', '{"warnings":{}}', '{"warnings":[null]}', '{"warnings":
     expect(screen.getByText('解析报告格式无效，请重新解析')).toBeInTheDocument()
   })
 
+test('formula cache diagnostics show the formula location and calculation boundary', async () => {
+  endpoints.documents.mockResolvedValue([{
+    id: 7,
+    fileName: 'formula.xlsx',
+    status: 'partial',
+    parseReport: JSON.stringify({
+      parser_version: 'mneme-structured-v5',
+      indexed_at: '2026-12-09T00:00:00Z',
+      content_sha256: 'sha256',
+      formula_calculation: 'cached_values_only',
+      formula_count: 2,
+      warnings: [{
+        page: 0,
+        code: 'formula_cache_missing',
+        count: 1,
+        examples: [{ sheet: 'Metrics', cell: 'D3', formula: '=C3/B3' }],
+      }],
+    }),
+  }])
+  render(<KnowledgePage />)
+  await screen.findByRole('button', { name: 'formula.xlsx' })
+  fireEvent.click(screen.getByRole('button', { name: '文档操作：formula.xlsx' }))
+  fireEvent.click(screen.getByText('解析报告'))
+
+  expect(screen.getByText(/Excel 公式仅展示文件中保存的缓存结果/)).toBeVisible()
+  expect(screen.getByText(/公式没有已保存的缓存结果/)).toBeVisible()
+  expect(screen.getByText(/Metrics!D3: =C3\/B3/)).toBeVisible()
+})
+
 
 test('creation dialog has one heading and keeps its draft after closing and reopening', async () => {
   render(<KnowledgePage />)

@@ -38,13 +38,29 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
       await expect.poll(async () => (await api('get', `/knowledge/document/${doc.id}/status`)).status,
         { timeout: 90_000, intervals: [1000, 2000] }).toMatch(/^(ready|partial)$/)
       const preview = await api('get', `/workspace/documents/${doc.id}/preview`)
-      expect(preview.parse_report.parser_version).toBe('mneme-structured-v4')
+      expect(preview.parse_report.parser_version).toBe('mneme-structured-v5')
       expect(preview.parse_report.chunks.length).toBeGreaterThan(0)
       expect(preview.parse_report.chunks.some(chunk => chunk.content.includes('QZ-7294'))).toBe(true)
       expect(preview.parse_report.pages.every(page => page.page > 0)).toBe(true)
       if (['xlsx', 'csv'].includes(extension)) expect(preview.parse_report.chunks.some(chunk => chunk.type === 'table')).toBe(true)
       if (extension === 'pdf') pdf = doc
     }
+    const formulaDocument = await api('post', '/knowledge/document/upload', { multipart: {
+      kbId: String(kb.id), file: {
+        name: 'formula-cache-missing.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: fs.readFileSync('../python-agent/evaluation/fixtures/formula-chart.xlsx'),
+      },
+    } })
+    await expect.poll(async () => (await api('get', `/knowledge/document/${formulaDocument.id}/status`)).status,
+      { timeout: 90_000, intervals: [1000, 2000] }).toBe('partial')
+    const formulaPreview = await api('get', `/workspace/documents/${formulaDocument.id}/preview`)
+    expect(formulaPreview.parse_report.formula_calculation).toBe('cached_values_only')
+    expect(formulaPreview.parse_report.formula_count).toBe(3)
+    expect(formulaPreview.parse_report.warnings).toContainEqual(expect.objectContaining({
+      code: 'formula_cache_missing', count: 3,
+      examples: expect.arrayContaining([expect.objectContaining({ sheet: 'FormulaChart', cell: 'D2', formula: '=C2/B2' })]),
+    }))
+    expect(formulaPreview.parse_report.chunks.some(chunk => chunk.content.includes('D2 =C2/B2 [无缓存结果]'))).toBe(true)
     const scan = await api('post', '/knowledge/document/upload', { multipart: {
       kbId: String(kb.id), file: { name: 'scanned-acceptance.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync('../test-fixtures/scanned-acceptance.pdf') },
     } })

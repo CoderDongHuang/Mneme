@@ -18,6 +18,19 @@ import StatusBadge from '../../components/StatusBadge'
 
 const busyStatuses = ['deleting', 'parsing', 'index_repairing']
 
+function isValidParseWarning(warning) {
+  if (!warning || typeof warning !== 'object' || Array.isArray(warning)
+    || typeof warning.code !== 'string') return false
+  if (warning.page != null && (!Number.isSafeInteger(warning.page) || warning.page < 0)) return false
+  if (warning.count != null && (!Number.isSafeInteger(warning.count) || warning.count < 1)) return false
+  if (warning.examples_truncated != null && typeof warning.examples_truncated !== 'boolean') return false
+  if (warning.examples == null) return true
+  if (!Array.isArray(warning.examples)) return false
+  return warning.examples.every(example => example && typeof example === 'object' && !Array.isArray(example)
+    && ['sheet', 'cell', 'formula'].every(key => typeof example[key] === 'string')
+    && (example.formula_truncated == null || typeof example.formula_truncated === 'boolean'))
+}
+
 function ParseReport({ value }) {
   useI18n()
   const dates = useDateFormatter()
@@ -25,10 +38,12 @@ function ParseReport({ value }) {
   try {
     report = JSON.parse(value)
     if (!report || typeof report !== 'object' || Array.isArray(report)
-      || ['parser_version', 'indexed_at', 'content_sha256'].some(key => report[key] != null && typeof report[key] !== 'string')
-      || (report.warnings != null && (!Array.isArray(report.warnings) || report.warnings.some(warning =>
-        !warning || typeof warning !== 'object' || typeof warning.code !== 'string'
-        || (warning.page != null && (!Number.isSafeInteger(warning.page) || warning.page < 0)))))) throw new Error('Invalid parse report')
+      || ['parser_version', 'indexed_at', 'content_sha256', 'formula_calculation']
+        .some(key => report[key] != null && typeof report[key] !== 'string')
+      || (report.formula_count != null && (!Number.isSafeInteger(report.formula_count) || report.formula_count < 0))
+      || (report.warnings != null && (!Array.isArray(report.warnings) || report.warnings.some(warning => !isValidParseWarning(warning))))) {
+      throw new Error('Invalid parse report')
+    }
   } catch {
     return <small>{t('解析报告格式无效，请重新解析')}</small>
   }
@@ -39,12 +54,19 @@ function ParseReport({ value }) {
     table_parser_unavailable: t('表格解析器不可用'),
     table_parse_failed: t('表格解析失败'),
     vision_parse_failed: t('图片理解失败'),
+    formula_cache_missing: t('公式没有已保存的缓存结果'),
+    formula_cache_error: t('公式缓存结果包含 Excel 错误'),
+    formula_cache_invalid: t('公式缓存结果格式无效'),
   }
   return <div className="parse-report">
     <small>{t('解析器：')}{report.parser_version || t('未知')}{t(' · 索引时间：')}{report.indexed_at ? dates.dateTime(report.indexed_at) : t('未知')}</small>
     <small>{t('文件 SHA-256：')}{report.content_sha256 || t('未知')}</small>
+    {report.formula_calculation === 'cached_values_only' && <small>{t('Excel 公式仅展示文件中保存的缓存结果，导入时不会计算公式。')}</small>}
     {(report.warnings || []).map((warning, index) => <small key={index}>
       {warning.page > 0 ? t('第 {0} 页：', [warning.page]) : t('文件：')}{reasons[warning.code] || warning.code}
+      {warning.count ? t('（{0} 个公式单元格）', [warning.count]) : ''}
+      {warning.examples?.map(example => `${example.sheet}!${example.cell}: ${example.formula}${example.formula_truncated ? '…' : ''}`).join('；') || ''}
+      {warning.examples_truncated ? t('（仅显示前 10 个示例）') : ''}
     </small>)}
     {!(report.warnings || []).length && <small>{t('已启用的解析步骤未报告异常；仍建议抽查原文。')}</small>}
   </div>
