@@ -230,6 +230,26 @@ test('formula cache diagnostics show the formula location and calculation bounda
 })
 
 
+test('PowerPoint unsupported structures show specific parse-report diagnostics', async () => {
+  endpoints.documents.mockResolvedValue([{
+    id: 7, fileName: 'groups.pptx', status: 'partial',
+    parseReport: JSON.stringify({ warnings: [
+      { page: 1, code: 'pptx_chart_unsupported' },
+      { page: 1, code: 'pptx_smartart_unsupported' },
+      { page: 1, code: 'pptx_notes_unsupported' },
+      { page: 2, code: 'pptx_group_transform_invalid' },
+    ] }),
+  }])
+  render(<KnowledgePage />)
+  const row = (await screen.findByRole('button', { name: 'groups.pptx' })).closest('.document-row')
+  fireEvent.click(within(row).getByText('···'))
+  fireEvent.click(within(row).getByText('解析报告'))
+  expect(screen.getByText(/幻灯片图表需要核对原文/)).toBeVisible()
+  expect(screen.getByText(/SmartArt 内容需要核对原文/)).toBeVisible()
+  expect(screen.getByText(/演讲者备注未纳入正文/)).toBeVisible()
+  expect(screen.getByText(/组合图形坐标无效/)).toBeVisible()
+})
+
 test('creation dialog has one heading and keeps its draft after closing and reopening', async () => {
   render(<KnowledgePage />)
   fireEvent.click(await screen.findByRole('button', { name: '新建资料库' }))

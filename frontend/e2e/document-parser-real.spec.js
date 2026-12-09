@@ -38,7 +38,7 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
       await expect.poll(async () => (await api('get', `/knowledge/document/${doc.id}/status`)).status,
         { timeout: 90_000, intervals: [1000, 2000] }).toMatch(/^(ready|partial)$/)
       const preview = await api('get', `/workspace/documents/${doc.id}/preview`)
-      expect(preview.parse_report.parser_version).toBe('mneme-structured-v6')
+      expect(preview.parse_report.parser_version).toBe('mneme-structured-v7')
       expect(preview.parse_report.chunks.length).toBeGreaterThan(0)
       expect(preview.parse_report.chunks.some(chunk => chunk.content.includes('QZ-7294'))).toBe(true)
       expect(preview.parse_report.pages.every(page => page.page > 0)).toBe(true)
@@ -94,6 +94,29 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
     expect(quizEvidence.source.content_sha256).toBe(evidence.metadata.content_sha256)
     const attempts = await api('get', `/workspace/quizzes/${quiz.id}/attempts`)
     expect(JSON.parse(attempts[0].feedback_json)).toEqual(submission.feedback)
+    const groupedDocument = await api('post', '/knowledge/document/upload', { multipart: {
+      kbId: String(kb.id), file: {
+        name: 'pptx-groups.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        buffer: fs.readFileSync('../test-fixtures/pptx-groups.pptx'),
+      },
+    } })
+    await expect.poll(async () => (await api('get', `/knowledge/document/${groupedDocument.id}/status`)).status,
+      { timeout: 90_000, intervals: [1000, 2000] }).toBe('partial')
+    const groupedPreview = await api('get', `/workspace/documents/${groupedDocument.id}/preview`)
+    expect(groupedPreview.parse_report.chunks.map(chunk => chunk.content)).toEqual([
+      'Group coordinate evidence', 'GROUPED-EVIDENCE', 'NESTED-EVIDENCE',
+      'Table key | TABLE-8421', 'Second slide', 'SECOND-GROUP',
+    ])
+    expect(groupedPreview.parse_report.warnings).toEqual([
+      { page: 1, code: 'pptx_chart_unsupported' }, { page: 1, code: 'pptx_smartart_unsupported' },
+      { page: 1, code: 'pptx_notes_unsupported' },
+    ])
+    const groupRetrieval = await api('get', `/workspace/retrieval/debug?kbId=${kb.id}&query=TABLE-8421&documentIds=${groupedDocument.id}`)
+    const groupEvidence = groupRetrieval.chunks.find(chunk => chunk.content.includes('TABLE-8421'))
+    expect(groupEvidence.metadata.page).toBe(1)
+    expect(groupEvidence.metadata.visual_page).toBe(1)
+    expect(groupEvidence.metadata.section).toBe('Group coordinate evidence')
+    expect(groupEvidence.metadata.visual_region).toBe('0.2000,0.4000,0.6000,0.6000')
     const scan = await api('post', '/knowledge/document/upload', { multipart: {
       kbId: String(kb.id), file: { name: 'scanned-acceptance.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync('../test-fixtures/scanned-acceptance.pdf') },
     } })

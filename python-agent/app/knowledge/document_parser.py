@@ -1,6 +1,7 @@
 """Structured document parsing, independent of indexing and publication."""
 
 import csv
+import math
 from decimal import Decimal, InvalidOperation
 import xml.etree.ElementTree as ET
 import zipfile
@@ -18,7 +19,7 @@ from app.knowledge.cancellation import check_cancelled, IngestionCancelled, Inge
 from app.knowledge.ocr import recognize_image
 
 logger = setup_logger("ingestion")
-PARSER_VERSION = "mneme-structured-v6"
+PARSER_VERSION = "mneme-structured-v7"
 TABLE_CHUNK_MAX_CHARS = 1200
 TABLE_CHUNK_MAX_ROWS = 50
 SUPPORTED_EXTENSIONS = {
@@ -338,6 +339,66 @@ def _parse_docx(path: Path, source: str) -> list[Document]:
     return output
 
 
+def _pptx_rotate_point(x, y, left, top, width, height, rotation, flip_h, flip_v):
+    center_x, center_y = left + width / 2, top + height / 2
+    dx, dy = x - center_x, y - center_y
+    if flip_h:
+        dx = -dx
+    if flip_v:
+        dy = -dy
+    angle = math.radians(rotation)
+    return (
+        center_x + dx * math.cos(angle) - dy * math.sin(angle),
+        center_y + dx * math.sin(angle) + dy * math.cos(angle),
+    )
+
+
+def _pptx_shape_region(shape, groups, slide_width, slide_height):
+    # DrawingML children use group-local coordinates. Apply inner transforms first.
+    transform = shape._element.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}xfrm")
+    flip_h = transform is not None and transform.get("flipH") in {"1", "true"}
+    flip_v = transform is not None and transform.get("flipV") in {"1", "true"}
+    corners = [
+        _pptx_rotate_point(
+            x, y, shape.left, shape.top, shape.width, shape.height,
+            shape.rotation, flip_h, flip_v,
+        )
+        for x, y in (
+            (shape.left, shape.top), (shape.left + shape.width, shape.top),
+            (shape.left, shape.top + shape.height),
+            (shape.left + shape.width, shape.top + shape.height),
+        )
+    ]
+    for group in reversed(groups):
+        transform = group._element.grpSpPr.xfrm
+        child_offset, child_extent = transform.chOff, transform.chExt
+        corners = [
+            _pptx_rotate_point(
+                group.left + (x - child_offset.x) * group.width / child_extent.cx,
+                group.top + (y - child_offset.y) * group.height / child_extent.cy,
+                group.left, group.top, group.width, group.height,
+                group.rotation, transform.flipH, transform.flipV,
+            )
+            for x, y in corners
+        ]
+    return _region(
+        min(x for x, _ in corners), min(y for _, y in corners),
+        max(x for x, _ in corners), max(y for _, y in corners),
+        slide_width, slide_height,
+    )
+
+
+def _iter_pptx_shapes(shapes, groups=()):
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    for shape in shapes:
+        check_cancelled()
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _iter_pptx_shapes(shape.shapes, (*groups, shape))
+        else:
+            yield shape, groups
+
+
 def _parse_pptx(path: Path, source: str) -> list[Document]:
     from pptx import Presentation
 
@@ -345,67 +406,57 @@ def _parse_pptx(path: Path, source: str) -> list[Document]:
     output: list[Document] = []
     for slide_index, slide in enumerate(presentation.slides, start=1):
         check_cancelled()
-        title = (
-            slide.shapes.title.text.strip()
-            if slide.shapes.title
-            else f"第 {slide_index} 页"
-        )
-        body: list[str] = []
-        body_regions: list[tuple[float, float, float, float]] = []
-        for shape in slide.shapes:
+        title_shape = slide.shapes.title
+        title = title_shape.text.strip() if title_shape else f"第 {slide_index} 页"
+        output.append(_document(
+            title, source, page=slide_index, section=title, chunk_type="title",
+        ))
+        warnings = []
+        for shape, groups in _iter_pptx_shapes(slide.shapes):
             check_cancelled()
+            invalid_group = any(
+                group._element.grpSpPr.xfrm is None
+                or group._element.grpSpPr.xfrm.chOff is None
+                or group._element.grpSpPr.xfrm.chExt is None
+                or group._element.grpSpPr.xfrm.chExt.cx <= 0
+                or group._element.grpSpPr.xfrm.chExt.cy <= 0
+                for group in groups
+            )
+            if invalid_group:
+                warnings.append({"page": slide_index, "code": "pptx_group_transform_invalid"})
             if getattr(shape, "has_table", False):
                 rows = []
                 for row in shape.table.rows:
                     check_cancelled()
                     rows.append(" | ".join(cell.text.strip() for cell in row.cells))
-                output.append(
-                    _document(
-                        "\n".join(rows),
-                        source,
-                        page=slide_index,
-                        section=title,
-                        chunk_type="table",
-                        evidence_type="visual",
-                        visual_page=slide_index,
-                        visual_region=_region(
-                            shape.left, shape.top, shape.left + shape.width,
-                            shape.top + shape.height, presentation.slide_width,
-                            presentation.slide_height,
-                        ),
-                    )
-                )
-            elif (
-                hasattr(shape, "text")
-                and shape.text.strip()
-                and shape is not slide.shapes.title
-            ):
-                body.append(shape.text.strip())
-                body_regions.append((shape.left, shape.top, shape.left + shape.width, shape.top + shape.height))
-        output.append(
-            _document(
-                title, source, page=slide_index, section=title, chunk_type="title"
-            )
-        )
-        if body:
-            output.append(
-                _document(
-                    "\n".join(body),
-                    source,
-                    page=slide_index,
-                    section=title,
-                    chunk_type="text",
-                    visual_page=slide_index,
-                    visual_region=_region(
-                        min(region[0] for region in body_regions),
-                        min(region[1] for region in body_regions),
-                        max(region[2] for region in body_regions),
-                        max(region[3] for region in body_regions),
-                        presentation.slide_width,
-                        presentation.slide_height,
+                text, chunk_type = "\n".join(rows), "table"
+            elif getattr(shape, "has_text_frame", False):
+                if title_shape is not None and shape.shape_id == title_shape.shape_id:
+                    continue
+                text, chunk_type = shape.text.strip(), "text"
+            else:
+                if getattr(shape, "has_chart", False):
+                    warnings.append({"page": slide_index, "code": "pptx_chart_unsupported"})
+                for graphic_data in shape._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}graphicData"):
+                    uri = graphic_data.get("uri", "")
+                    if uri.endswith("/diagram"):
+                        warnings.append({"page": slide_index, "code": "pptx_smartart_unsupported"})
+                continue
+            if text:
+                output.append(_document(
+                    text, source, page=slide_index, section=title, chunk_type=chunk_type,
+                    evidence_type="visual", visual_page=slide_index,
+                    visual_region="" if invalid_group else _pptx_shape_region(
+                        shape, groups, presentation.slide_width, presentation.slide_height,
                     ),
-                )
-            )
+                ))
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+            if slide.notes_slide.notes_text_frame.text.strip():
+                warnings.append({"page": slide_index, "code": "pptx_notes_unsupported"})
+        if warnings:
+            output.append(_document(
+                "", source, chunk_type="diagnostic", parse_warnings=warnings,
+            ))
     return output
 
 

@@ -57,6 +57,10 @@ function ParseReport({ value }) {
     formula_cache_missing: t('公式没有已保存的缓存结果'),
     formula_cache_error: t('公式缓存结果包含 Excel 错误'),
     formula_cache_invalid: t('公式缓存结果格式无效'),
+    pptx_chart_unsupported: t('幻灯片图表需要核对原文'),
+    pptx_smartart_unsupported: t('SmartArt 内容需要核对原文'),
+    pptx_notes_unsupported: t('演讲者备注未纳入正文'),
+    pptx_group_transform_invalid: t('组合图形坐标无效，请核对原文位置'),
   }
   return <div className="parse-report">
     <small>{t('解析器：')}{report.parser_version || t('未知')}{t(' · 索引时间：')}{report.indexed_at ? dates.dateTime(report.indexed_at) : t('未知')}</small>
