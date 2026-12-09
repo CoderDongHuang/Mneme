@@ -80,7 +80,7 @@ test('独立解析阶段保留多格式、OCR、页码、表格与实际预览',
     expect(orderedPreview.parse_report.pages.flatMap(page => page.blocks).map(block => block.section)).toEqual([
       ...Array(6).fill('Alpha storage policy'), ...Array(4).fill('Beta storage policy'),
     ])
-    const retrieval = await api('get', `/workspace/retrieval/debug?kbId=${kb.id}&query=NEST-8421&documentIds=doc_${orderedDocument.id}`)
+    const retrieval = await api('get', `/workspace/retrieval/debug?kbId=${kb.id}&query=NEST-8421&documentIds=${orderedDocument.id}`)
     const evidence = retrieval.chunks.find(chunk => chunk.content.includes('NEST-8421'))
     expect(evidence.content).toBe(orderedContents[5])
     expect(evidence.metadata.section).toBe('Alpha storage policy')
