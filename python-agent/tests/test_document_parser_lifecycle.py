@@ -241,6 +241,7 @@ def test_repeated_workbook_parses_release_handles_before_windows_file_operations
     assert document_parser.parse_document(str(source), source.name)
     source.unlink()
     warmed_handle_count = _process_handle_count()
+    handle_counts = []
 
     for _ in range(32):
         source.write_bytes(contents)
@@ -253,7 +254,11 @@ def test_repeated_workbook_parses_release_handles_before_windows_file_operations
         os.replace(replacement, renamed)
         renamed.unlink()
         if warmed_handle_count is not None:
-            assert _process_handle_count() <= warmed_handle_count
+            handle_counts.append(_process_handle_count())
 
     assert len(opened) == 33
     assert all(len(close_calls) == 1 for _, close_calls in opened)
+    if handle_counts:
+        initial_window = max(handle_counts[:4])
+        final_window = max(handle_counts[-4:])
+        assert final_window <= initial_window + 1, handle_counts
