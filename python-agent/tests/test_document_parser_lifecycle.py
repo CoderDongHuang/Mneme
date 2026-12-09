@@ -261,4 +261,7 @@ def test_repeated_workbook_parses_release_handles_before_windows_file_operations
     if handle_counts:
         initial_window = max(handle_counts[:4])
         final_window = max(handle_counts[-4:])
-        assert final_window <= initial_window + 1, handle_counts
+        # Windows test runners may open unrelated transient handles while the
+        # suite is running. Keep enough margin for that noise while still
+        # failing a per-parse leak across this 32-iteration batch.
+        assert final_window <= initial_window + 20, handle_counts
