@@ -57,6 +57,8 @@ def verify(image: str, upstream: str) -> None:
         patched_packages = (
             ("apt", "3.0.4", "CVE-2026-109518"),
             ("libapt-pkg7.0", "3.0.4", "CVE-2026-109518"),
+            ("libc-bin", "2.41-12+deb13u6", "CVE-2026-136270"),
+            ("libc6", "2.41-12+deb13u6", "CVE-2026-136270"),
             ("libzstd1", "1.5.7+dfsg-1+deb13u1", "CVE-2026-124851"),
             ("zlib1g", "1:1.3.dfsg+really1.3.1-1+deb13u1", "CVE-2026-85091"),
         )
