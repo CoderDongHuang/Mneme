@@ -40,7 +40,7 @@ def _track_workbook_close(monkeypatch):
             original_close()
 
         workbook.close = close
-        opened.append((workbook, close_calls))
+        opened.append((workbook.read_only, close_calls))
         return workbook
 
     monkeypatch.setattr("openpyxl.load_workbook", tracked_load_workbook)
@@ -87,7 +87,7 @@ def test_workbook_closes_after_normal_multisheet_parse_and_allows_file_replaceme
         document.page_content for document in documents
     )
     assert len(opened) == 1
-    assert opened[0][0].read_only is True
+    assert opened[0][0] is True
     assert len(opened[0][1]) == 1
     _assert_file_can_be_replaced(source)
 
@@ -145,7 +145,7 @@ def test_workbook_closes_when_iteration_cell_read_or_document_creation_fails(
                     original.close()
 
             wrapped = WorkbookWithFailingSheetIteration()
-            opened.append((wrapped, close_calls))
+            opened.append((wrapped.read_only, close_calls))
             return wrapped
 
         monkeypatch.setattr("openpyxl.load_workbook", tracked_load_workbook)
@@ -169,7 +169,7 @@ def test_workbook_closes_when_iteration_cell_read_or_document_creation_fails(
 
             real_workbook.close = close_with_tracking
             real_workbook.worksheets[0].iter_rows = fail_cell_iteration
-            opened.append((real_workbook, close_calls))
+            opened.append((real_workbook.read_only, close_calls))
             return real_workbook
 
         monkeypatch.setattr("openpyxl.load_workbook", tracked_load_workbook)
