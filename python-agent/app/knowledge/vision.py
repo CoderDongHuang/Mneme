@@ -3,6 +3,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.core.logging import setup_logger
+from app.knowledge.cancellation import check_cancelled
 
 
 logger = setup_logger("vision")
@@ -17,13 +18,14 @@ def describe_image(image_bytes: bytes, context: str) -> str:
 
     from langchain_openai import ChatOpenAI
 
+    check_cancelled()
     client = ChatOpenAI(
         model=settings.multimodal_model,
         api_key=settings.dashscope_api_key,
         base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
         temperature=0,
         timeout=60,
-        max_retries=1,
+        max_retries=0,
     )
     encoded = base64.b64encode(image_bytes).decode("ascii")
     content: list[dict[str, Any]] = [
@@ -40,7 +42,12 @@ def describe_image(image_bytes: bytes, context: str) -> str:
             "image_url": {"url": f"data:image/png;base64,{encoded}"},
         },
     ]
-    response = client.invoke([{"role": "user", "content": content}])
+    check_cancelled()
+    try:
+        response = client.invoke([{"role": "user", "content": content}])
+    finally:
+        # A synchronous request finishes or times out before we can observe a stop.
+        check_cancelled()
     result = str(response.content).strip()
     logger.info("多模态图片解析完成: context=%s chars=%s", context, len(result))
     return result

@@ -291,6 +291,7 @@ def _parse_docx(path: Path, source: str) -> list[Document]:
     output: list[Document] = []
     section = ""
     for paragraph in docx.paragraphs:
+        check_cancelled()
         text = paragraph.text.strip()
         if not text:
             continue
@@ -300,9 +301,11 @@ def _parse_docx(path: Path, source: str) -> list[Document]:
             section = text
         output.append(_document(text, source, section=section, chunk_type=chunk_type))
     for index, table in enumerate(docx.tables, start=1):
-        rows = [
-            " | ".join(cell.text.strip() for cell in row.cells) for row in table.rows
-        ]
+        check_cancelled()
+        rows = []
+        for row in table.rows:
+            check_cancelled()
+            rows.append(" | ".join(cell.text.strip() for cell in row.cells))
         output.append(
             _document(
                 "\n".join(rows), source, section=f"表格 {index}", chunk_type="table"
@@ -317,6 +320,7 @@ def _parse_pptx(path: Path, source: str) -> list[Document]:
     presentation = Presentation(str(path))
     output: list[Document] = []
     for slide_index, slide in enumerate(presentation.slides, start=1):
+        check_cancelled()
         title = (
             slide.shapes.title.text.strip()
             if slide.shapes.title
@@ -325,11 +329,12 @@ def _parse_pptx(path: Path, source: str) -> list[Document]:
         body: list[str] = []
         body_regions: list[tuple[float, float, float, float]] = []
         for shape in slide.shapes:
+            check_cancelled()
             if getattr(shape, "has_table", False):
-                rows = [
-                    " | ".join(cell.text.strip() for cell in row.cells)
-                    for row in shape.table.rows
-                ]
+                rows = []
+                for row in shape.table.rows:
+                    check_cancelled()
+                    rows.append(" | ".join(cell.text.strip() for cell in row.cells))
                 output.append(
                     _document(
                         "\n".join(rows),
@@ -478,6 +483,7 @@ def _parse_workbook(path: Path, source: str) -> list[Document]:
     output: list[Document] = []
     try:
         for sheet in workbook.worksheets:
+            check_cancelled()
             sheet_rows = enumerate(sheet.iter_rows(values_only=True), start=1)
             header = None
             for row_number, row in sheet_rows:
@@ -555,10 +561,13 @@ def _parse_office_images(path: Path, source: str) -> list[Document]:
                 and Path(name).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
             ]
             for index, name in enumerate(media[: settings.multimodal_max_images], start=1):
+                check_cancelled()
                 image_bytes = archive.read(name)
                 if len(image_bytes) < 10_000:
                     continue
+                check_cancelled()
                 description = describe_image(image_bytes, f"{source} 内嵌图片 {index}")
+                check_cancelled()
                 if description:
                     output.append(
                         _document(
@@ -574,6 +583,7 @@ def _parse_office_images(path: Path, source: str) -> list[Document]:
 
 
 def parse_document(file_path: str, source_name: str | None = None) -> list[Document]:
+    check_cancelled()
     path = Path(file_path)
     extension = path.suffix.lower()
     if extension not in SUPPORTED_EXTENSIONS:
@@ -589,6 +599,8 @@ def parse_document(file_path: str, source_name: str | None = None) -> list[Docum
         ".csv": _parse_csv,
     }.get(extension, _parse_plain)
     documents = parser(path, source)
+    check_cancelled()
     if extension in {".docx", ".pptx", ".xlsx", ".xlsm"}:
         documents.extend(_parse_office_images(path, source))
+    check_cancelled()
     return documents
