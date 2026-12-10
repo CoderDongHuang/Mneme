@@ -93,6 +93,10 @@ jobs:
           for dataset in rag_cases adversarial_rag_cases target_domain_rag_cases retrieval_holdout_cases; do
             python scripts/evaluate_rag.py --dataset "evaluation/$dataset.json" --report "../artifacts/rag-$dataset.json"
           done
+          for round in 1 2; do
+            RETRIEVER_FOCUS_GATE_ENABLED=false python scripts/evaluate_rag.py --dataset evaluation/rfc9110_http_status_cases.json --manifest evaluation/rfc9110_http_status_manifest.json --thresholds evaluation/rfc9110_retrieval_thresholds.json --report "../artifacts/rag-rfc9110-round-$round.json"
+          done
+          python scripts/compare_quality_reports.py --baseline ../artifacts/rag-rfc9110-round-1.json --candidate ../artifacts/rag-rfc9110-round-2.json --report ../artifacts/rag-rfc9110-comparison.json
       - name: Run OCR quality gate
         working-directory: python-agent
         env:

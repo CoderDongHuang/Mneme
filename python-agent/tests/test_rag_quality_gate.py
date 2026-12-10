@@ -140,6 +140,9 @@ def test_real_evaluation_ingests_fresh_scope_then_deletes_it(tmp_path):
     before = set(generation_store.snapshot("rag_evaluation").get("libraries", {}))
     report = evaluate_rag.evaluate(dataset, 5, False)
     assert report["recall@5"] == 1
+    assert report["no_answer_evidence_absence"] is None
+    assert report["real_llm_evaluation"]["faithfulness"] is None
+    assert report["real_llm_evaluation"]["answer_abstention_accuracy"] is None
     libraries = generation_store.snapshot("rag_evaluation")["libraries"]
     created = set(libraries) - before
     assert len(created) == 1
@@ -172,3 +175,26 @@ def test_missing_or_duplicate_point_judgments_fail_closed(monkeypatch):
     monkeypatch.setattr(evaluate_rag, "verify_evidence_answer", AsyncMock(return_value="答案"))
     with pytest.raises(ValueError, match="answer point"):
         asyncio.run(evaluate_rag._real_llm_scores("问题", [], True, ["必须覆盖的要点"]))
+
+
+def test_public_corpus_manifest_binds_report_to_source_and_labels():
+    manifest = evaluate_rag.validate_dataset_manifest(
+        Path(__file__).parents[1] / "evaluation/rfc9110_http_status_manifest.json",
+        Path(__file__).parents[1] / "evaluation/rfc9110_http_status_cases.json",
+    )
+    assert manifest["source"]["rfc"] == "RFC 9110"
+    assert manifest["labeling"]["review_status"] == "independent-human-review-pending"
+
+
+def test_public_corpus_manifest_rejects_dataset_or_source_tampering(tmp_path):
+    dataset = tmp_path / "cases.json"
+    dataset.write_text("[]", encoding="utf-8")
+    manifest = {
+        "dataset_file": dataset.name, "dataset_sha256": "invalid",
+        "source": {"url": "https://example.org", "excerpt_file": "source.txt", "excerpt_sha256": "invalid"},
+        "labeling": {"case_count": 0},
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="摘要与 manifest"):
+        evaluate_rag.validate_dataset_manifest(manifest_path, dataset)

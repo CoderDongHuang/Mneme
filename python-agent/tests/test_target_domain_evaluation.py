@@ -66,6 +66,26 @@ def test_offline_baseline_compares_only_retrieval_with_real_candidate():
     assert "real_llm_evaluation.faithfulness" not in result["metrics"]
 
 
+def test_disabled_model_metrics_are_not_compared_as_zero_scores():
+    module = _load("compare_quality_reports", "compare_quality_reports.py")
+    baseline = {
+        "mrr": 1,
+        "no_answer_evidence_absence": None,
+        "real_llm_evaluation": {"status": "disabled", "faithfulness": None},
+    }
+    candidate = {
+        "mrr": 1,
+        "no_answer_evidence_absence": None,
+        "real_llm_evaluation": {"status": "disabled", "faithfulness": 0},
+    }
+
+    result = module.compare(baseline, candidate)
+
+    assert result["status"] == "passed"
+    assert "no_answer_evidence_absence" not in result["metrics"]
+    assert "real_llm_evaluation.faithfulness" not in result["metrics"]
+
+
 def test_model_baseline_cannot_silently_drop_real_evaluation():
     module = _load("compare_quality_reports", "compare_quality_reports.py")
     baseline = {"mrr": 1, "real_llm_evaluation": {"status": "completed"}}
@@ -85,3 +105,22 @@ def test_report_comparison_rejects_scoring_and_focus_changes():
         result = module.compare(baseline, {"mrr": 1, "configuration": configuration})
         assert result["status"] == "failed"
         assert any("reports are not comparable" in failure for failure in result["failures"])
+
+
+def test_repeated_reports_require_distinct_runs_matching_source_and_passing_gates():
+    from copy import deepcopy
+    module = _load("compare_quality_reports", "compare_quality_reports.py")
+    base = {"mrr": 1, "dataset": {"manifest_sha256": "source-v1"},
+            "configuration": {"corpus": {"doc": "bytes"}, "implementation": {"retrieval": "v1"}},
+            "evaluation_run": {"run_id": "one", "evaluator_sha256": "v1"},
+            "quality_gate": {"status": "passed", "failures": []}}
+    candidate = deepcopy(base)
+    assert module.compare(base, candidate)["status"] == "failed"
+    candidate["evaluation_run"]["run_id"] = "two"
+    assert module.compare(base, candidate)["status"] == "passed"
+    candidate["dataset"]["manifest_sha256"] = "source-v2"
+    assert module.compare(base, candidate)["status"] == "failed"
+    candidate = deepcopy(base)
+    candidate["evaluation_run"]["run_id"] = "three"
+    candidate["quality_gate"]["status"] = "failed"
+    assert module.compare(base, candidate)["status"] == "failed"

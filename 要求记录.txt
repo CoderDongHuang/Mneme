@@ -413,6 +413,10 @@ PrivacyStore 无用户记录时默认 cloud_allowed=True。前端注册要求勾
 
 影响入口为 evaluation/、现有 evaluate 脚本、retriever.py、grounding 与监控采集。
 
+- [x] 公开 RFC 9110 资料与 12 题检索集建立来源、章节、资料摘要、标注身份和复核状态关联。
+- [x] 离线评测报告保存唯一运行 ID、采集时间、语料及评测器摘要，连续同配置两轮门限和趋势比较通过。
+- [ ] 独立人工复核、真实用户资料分布及长期真实模型质量验证。当前 RFC 集为 Codex 辅助标注的可回答题，跨语种评测配置关闭 focus gate，人工复核待完成。A20 保持开放，完整主项剩余 23 项。
+
 证据入口为 [评测现状](/D:/PythonAgent-project/Mneme/docs/rag.md:44)、[问题焦点过滤](/D:/PythonAgent-project/Mneme/python-agent/app/knowledge/retriever.py:258)、[持续指标](/D:/PythonAgent-project/Mneme/docs/OBSERVABILITY.md:1)。
 
 ### A21 记忆已有管理能力，长期纠错与冲突效果待纵向验证
