@@ -67,7 +67,8 @@ def compare(baseline: dict, candidate: dict, max_regression: float = 0.05) -> di
     if baseline_has_model and candidate_has_model:
         for path in ("configuration.chat_models.configured", "configuration.chat_models.primary",
                      "configuration.chat_models.fallback", "configuration.qa_prompt_sha256",
-                     "configuration.verification_prompt_sha256", "configuration.answer_point_scoring_version"):
+                     "configuration.verification_prompt_sha256", "configuration.answer_point_scoring_version",
+                     "real_llm_evaluation.models"):
             if _get(baseline, path) != _get(candidate, path):
                 failures.append(f"{path} changed; model reports are not comparable")
     model_metrics_comparable = baseline_has_model and candidate_has_model

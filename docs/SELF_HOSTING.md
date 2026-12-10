@@ -91,6 +91,10 @@ CLAMAV_PORT=3310
 
 该 Key 默认用于 Embedding，也用于 DeepSeek 失败后的 Qwen 备用模型。开启多模态后还会用于 Qwen-VL。
 
+#### RAG 评测裁判模型
+
+运行 `evaluate_rag.py --llm-sample-size N` 时，DeepSeek 主模型生成回答，独立的 DashScope Qwen 模型审查引用并评分。默认 `JUDGE_MODEL=qwen-plus`，`JUDGE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1`。`JUDGE_API_KEY` 可单独填写，也可留空复用 `DASHSCOPE_API_KEY`。有真实模型样本时，如果缺少 DeepSeek 主模型或裁判 Key，评测会在入库和模型调用前失败。确定性向量模式只改变 Embedding，不会模拟真实 LLM 评分。
+
 #### 本地安全密钥
 
 PowerShell 生成 32 字节随机十六进制字符串：

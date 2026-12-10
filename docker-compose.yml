@@ -91,6 +91,9 @@ services:
     environment:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY}
+      - JUDGE_API_KEY=${JUDGE_API_KEY:-}
+      - JUDGE_BASE_URL=${JUDGE_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      - JUDGE_MODEL=${JUDGE_MODEL:-qwen-plus}
       - MNEME_OFFLINE_EMBEDDINGS=${MNEME_OFFLINE_EMBEDDINGS:-false}
       - MNEME_DETERMINISTIC_TEST_LLM=${MNEME_DETERMINISTIC_TEST_LLM:-false}
       - LLM_DAILY_BUDGET_USD=${LLM_DAILY_BUDGET_USD:-0}

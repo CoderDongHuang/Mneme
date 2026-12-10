@@ -350,6 +350,22 @@ class FallbackLLM:
             LLM_REQUESTS.labels("sync", "fallback", "success").inc()
             return result
 
+    def invoke_primary(self, messages: Any, **kwargs: Any) -> Any:
+        """Invoke the configured primary provider without changing model family."""
+        if not settings.deepseek_api_key:
+            raise RuntimeError("DEEPSEEK_API_KEY 未配置")
+        self._acquire_quota()
+        self._reserve_budget(messages, kwargs, False)
+        try:
+            result = self._get_primary().invoke(messages, **kwargs)
+        except Exception as error:
+            LLM_REQUESTS.labels("sync", "primary", "failure").inc()
+            self._record_failure(error)
+            raise
+        self._record_success()
+        LLM_REQUESTS.labels("sync", "primary", "success").inc()
+        return result
+
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
         personal = user_model.get()
         if personal is not None:

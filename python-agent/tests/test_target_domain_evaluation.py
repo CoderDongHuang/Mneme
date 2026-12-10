@@ -86,6 +86,28 @@ def test_disabled_model_metrics_are_not_compared_as_zero_scores():
     assert "real_llm_evaluation.faithfulness" not in result["metrics"]
 
 
+def test_real_model_reports_reject_changed_judge_configuration():
+    from copy import deepcopy
+    module = _load("compare_quality_reports", "compare_quality_reports.py")
+    baseline = {
+        "mrr": 1,
+        "real_llm_evaluation": {
+            "status": "completed",
+            "models": {
+                "generator": {"provider": "deepseek", "model": "deepseek-chat"},
+                "judge": {"provider": "dashscope", "model": "qwen-plus"},
+            },
+        },
+    }
+    candidate = deepcopy(baseline)
+    candidate["real_llm_evaluation"]["models"]["judge"]["model"] = "qwen-max"
+
+    result = module.compare(baseline, candidate)
+
+    assert result["status"] == "failed"
+    assert any("real_llm_evaluation.models changed" in failure for failure in result["failures"])
+
+
 def test_model_baseline_cannot_silently_drop_real_evaluation():
     module = _load("compare_quality_reports", "compare_quality_reports.py")
     baseline = {"mrr": 1, "real_llm_evaluation": {"status": "completed"}}

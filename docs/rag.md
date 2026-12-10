@@ -80,6 +80,8 @@ python python-agent/scripts/evaluate_rag.py --input-cost-per-million 0.15
 
 报告现为 schema 4（无答案评分 version 2），记录数据集 SHA-256、Prompt/核验摘要、模型 profile、唯一运行集合与稳定用例 ID。原 `citation_precision` 等候选指标已更名；schema/数据集变化拒绝直接比较。真实模型样本使用生产 Prompt、相同上下文与核验器，保留生成/最终答案、评审理由及实际拒答指标；8 题抽样包含 2 道无答案题。流程改变后必须重新 bootstrap 可比模型历史，不能拼接旧分数声称提升。合成集不代表真实用户准确率。
 
+`evaluate_rag.py --llm-sample-size N` 使用 DeepSeek 主模型独立生成答案，并用 DashScope 兼容接口上的 Qwen（默认 `qwen-plus`）核验引用及评分。裁判配置为 `JUDGE_MODEL`、`JUDGE_BASE_URL` 和可选 `JUDGE_API_KEY`，裁判 Key 留空时复用 `DASHSCOPE_API_KEY`。当没有 DeepSeek 主模型时，评测拒绝使用应用备用模型生成，以免生成与裁判落在同一模型家族。报告记录生成模型和裁判模型的服务商、模型名与 Key 来源，不记录 Key。模型/裁判配置变化后不能直接比较趋势，需重新建立基线。该自动裁判降低同模型自评偏差，但仍须独立人工盲审校准。
+
 ## 联合范围、历史版本与解析预览
 
 聊天与检索调试都先由网关按用户、活动知识库、ready/partial/index_pending/index_repairing 文档解析允许列表，再进入向量和词法检索。待修复期间保留向量检索；不能据此宣称混合检索完整。指定文档、标签 AND、导入日期共同生效；词法 SQL 在 LIMIT 前应用文档筛选，并按当前向量原文重读候选。空允许列表严格不检索，不回退全库。日期针对数据库导入时间，不解释正文中的业务日期。
