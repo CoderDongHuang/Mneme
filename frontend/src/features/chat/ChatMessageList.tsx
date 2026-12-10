@@ -10,6 +10,12 @@ import { t } from '../../i18n'
 import logo from '../../assets/mneme-logo.svg'
 
 const AnswerMarkdown = lazy(() => import('../../components/AnswerMarkdown'))
+const phaseLabels = {
+  generating: '正在生成回答…',
+  verifying: '正在核验引用与结论…',
+  persisting: '正在保存回答…',
+}
+
 
 function answerFailure(message: ChatMessage) {
   const labels: Record<string, string> = {
@@ -113,9 +119,12 @@ export default function ChatMessageList({
               message.content
                 ? <><div className="assistant-name">Mneme</div><Suspense fallback={<p style={{ whiteSpace: 'pre-wrap' }}>{message.content}</p>}><AnswerMarkdown>{message.content}</AnswerMarkdown></Suspense></>
                 : message.status === 'streaming'
-                  ? <div className="thinking" role="status" aria-label={t('正在生成回答')}><span /><span /><span /></div>
+                  ? null
                   : <p>{message.status === 'stopped' ? t('已停止生成') : t('未生成回答')}</p>
             ) : <p>{message.content}</p>}
+            {message.role === 'assistant' && message.status === 'streaming' && (
+              <p className="muted" role="status" aria-live="polite">{t(message.phase ? phaseLabels[message.phase] : '正在连接服务并准备上下文…')}</p>
+            )}
             {message.role === 'assistant' && <div className="message-actions">
               {message.status === 'failed' && <p role="alert">{answerFailure(message)}{message.content ? ` · ${t('已保留部分回答')}` : ''}</p>}
               {message.content && <button onClick={() => copyAnswer(message)}>{t('复制回答')}</button>}

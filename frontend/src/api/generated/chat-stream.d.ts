@@ -6,6 +6,7 @@ export type Message = { role: "user" | "assistant" | "system"; content: string; 
 export interface ChatStreamPayloads {
   start: { session_id: string; request_id: string; answer_generation: number }
   meta: { sources: Array<StreamSource>; intent?: string | null }
+  phase: { stage: "generating" | "verifying" | "persisting" }
   token: { content: string }
   memory: { pending: Array<StreamMemory>; status?: "queued" | null }
   done: { answer_length?: number | null; ok?: true | null; replayed?: boolean | null } & ({ answer_length: number } | { ok: true })

@@ -309,6 +309,25 @@
       "title": "Meta",
       "type": "object"
     },
+    "phase": {
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "enum": [
+            "generating",
+            "verifying",
+            "persisting"
+          ],
+          "title": "Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage"
+      ],
+      "title": "Phase",
+      "type": "object"
+    },
     "token": {
       "additionalProperties": false,
       "properties": {
@@ -492,6 +511,7 @@
   },
   "agent_events": [
     "meta",
+    "phase",
     "token",
     "memory",
     "completion",

@@ -83,11 +83,13 @@ test('真实主动停止和无 Token 停止关闭上游，浏览器断流保持�
         contentType: streamResponse.headers()['content-type'], encoding: streamResponse.headers()['content-encoding'] || 'identity',
       }), contentType: 'application/json' })
       await expect.poll(() => !!marker(session).started, { timeout: 30_000 }).toBe(true)
+      await expect(page.locator('.message-assistant [role="status"]')).toContainText('正在生成回答…')
       if (session.mode === 'partial') await expect(page.locator('.message-assistant')).toContainText('Stream QA partial answer')
       if (index < 2) {
         await page.getByRole('button', { name: '停止生成', exact: true }).click()
         await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible()
         await expect(page.locator('.message-assistant')).toContainText(session.mode === 'partial' ? '已停止 · 保留部分回答' : '已停止生成')
+        await expect(page.getByText('正在生成回答…', { exact: true })).toHaveCount(0)
       } else await page.reload()
       await expect.poll(() => !!marker(session).closed, { timeout: 5000, intervals: [100, 200] }).toBe(true)
       const expectedMessage = {
