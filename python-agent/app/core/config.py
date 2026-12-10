@@ -40,6 +40,11 @@ class Settings:
     dashscope_api_key: str = os.getenv("DASHSCOPE_API_KEY", "").strip()
     deepseek_model: str = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
     fallback_model: str = os.getenv("LLM_FALLBACK_MODEL", "qwen-plus")
+    judge_api_key: str = os.getenv("JUDGE_API_KEY", "").strip()
+    judge_base_url: str = os.getenv(
+        "JUDGE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    ).strip()
+    judge_model: str = os.getenv("JUDGE_MODEL", "qwen-plus").strip()
     fallback_enabled: bool = _bool("LLM_FALLBACK_ENABLED", True)
     circuit_breaker_threshold: int = int(
         os.getenv("LLM_CIRCUIT_BREAKER_THRESHOLD", "3")

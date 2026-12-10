@@ -36,8 +36,9 @@ jobs:
           pip install --require-hashes -r python-agent/requirements.lock
       - name: Require model credentials
         env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
-        run: test -n "$DASHSCOPE_API_KEY"
+        run: test -n "$DEEPSEEK_API_KEY" && test -n "$DASHSCOPE_API_KEY"
       - name: Validate versioned target-domain dataset
         working-directory: python-agent
         run: python scripts/validate_evaluation_dataset.py evaluation/target_domain_manifest.json
@@ -68,7 +69,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      DEEPSEEK_API_KEY: ""
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      JUDGE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+      JUDGE_BASE_URL: https://dashscope.aliyuncs.com/compatible-mode/v1
+      JUDGE_MODEL: qwen-plus
       MNEME_DETERMINISTIC_TEST_LLM: "false"
       MNEME_OFFLINE_EMBEDDINGS: "false"
       LLM_FALLBACK_MODEL: qwen-plus
@@ -94,7 +98,9 @@ jobs:
         continue-on-error: true
         working-directory: python-agent
         env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          JUDGE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           LLM_FALLBACK_ENABLED: "true"
           MNEME_OFFLINE_EMBEDDINGS: "true"
         run: >-
@@ -181,7 +187,7 @@ jobs:
                 dataset=python-agent/evaluation/target_domain_rag_cases.json
                 evaluator=python-agent/scripts/evaluate_rag.py
                 thresholds=python-agent/evaluation/real_rag_thresholds.json
-                configuration='{"model":"qwen-plus","samples":8,"embeddings":"offline","top_k":5,"max_cost":0.08,"input_cost_per_million":0.30,"output_cost_per_million":0.60,"verification":"claims-v1"}' ;;
+                configuration='{"generator":"deepseek-chat","judge":"qwen-plus","samples":8,"embeddings":"offline","top_k":5,"max_cost":0.08,"input_cost_per_million":0.30,"output_cost_per_million":0.60,"verification":"claims-v1"}' ;;
               quiz)
                 name=real-quiz-quality-report.json
                 dataset=python-agent/evaluation/target_domain_quiz_workspace.json

@@ -1,6 +1,7 @@
 import importlib.util
 import asyncio
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -59,45 +60,128 @@ def test_real_llm_gate_applies_nested_thresholds():
     assert failures == ["real_llm_evaluation.faithfulness=0.6 is below 0.7"]
 
 
+def test_judge_client_uses_separate_dashscope_model_and_existing_key(monkeypatch):
+    created = {}
+
+    class FakeChatOpenAI:
+        def __init__(self, **kwargs):
+            created.update(kwargs)
+
+    monkeypatch.setattr(evaluate_rag, "settings", SimpleNamespace(
+        deepseek_api_key="deepseek-test-key",
+        deepseek_model="deepseek-chat",
+        fallback_model="qwen-plus",
+        judge_api_key="",
+        dashscope_api_key="dashscope-test-key",
+        judge_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        judge_model="qwen-plus",
+    ))
+    monkeypatch.setitem(sys.modules, "langchain_openai", SimpleNamespace(ChatOpenAI=FakeChatOpenAI))
+
+    client = evaluate_rag._build_judge_llm()
+
+    assert isinstance(client, FakeChatOpenAI)
+    assert created["api_key"] == "dashscope-test-key"
+    assert created["model"] == "qwen-plus"
+    assert created["temperature"] == 0
+    assert evaluate_rag._evaluation_model_profiles() == {
+        "generator": {"provider": "deepseek", "model": "deepseek-chat"},
+        "judge": {
+            "provider": "dashscope",
+            "model": "qwen-plus",
+            "key_source": "DASHSCOPE_API_KEY",
+        },
+    }
+
+
+def test_judge_client_rejects_same_model_family(monkeypatch):
+    monkeypatch.setattr(evaluate_rag, "settings", SimpleNamespace(
+        deepseek_api_key="deepseek-test-key",
+        deepseek_model="deepseek-chat",
+        fallback_model="qwen-plus",
+        judge_api_key="judge-test-key",
+        dashscope_api_key="dashscope-test-key",
+        judge_base_url="https://api.deepseek.com/v1",
+        judge_model="deepseek-chat",
+    ))
+
+    with pytest.raises(RuntimeError, match="JUDGE_BASE_URL"):
+        evaluate_rag._build_judge_llm()
+
+
+def test_judge_client_rejects_untrusted_endpoint(monkeypatch):
+    monkeypatch.setattr(evaluate_rag, "settings", SimpleNamespace(
+        deepseek_api_key="deepseek-test-key",
+        deepseek_model="deepseek-chat",
+        fallback_model="qwen-plus",
+        judge_api_key="judge-test-key",
+        dashscope_api_key="dashscope-test-key",
+        judge_base_url="https://dashscope.aliyuncs.com.attacker.invalid/v1",
+        judge_model="qwen-plus",
+    ))
+
+    with pytest.raises(RuntimeError, match="DashScope 官方兼容接口"):
+        evaluate_rag._build_judge_llm()
+
+
 def test_real_llm_scoring_limits_both_model_responses(monkeypatch):
-    calls = []
-    responses = iter([
-        SimpleNamespace(content="根据证据，答案是 A [1]。"),
-        SimpleNamespace(content='{"faithfulness":0.9,"answer_relevance":0.8,"reason":"grounded"}'),
-    ])
+    generation_calls, judge_calls = [], []
 
-    def invoke(messages, **kwargs):
-        calls.append((messages, kwargs))
-        return next(responses)
+    class Generator:
+        def invoke(self, messages, **kwargs):
+            generation_calls.append((messages, kwargs))
+            return SimpleNamespace(content="根据证据，答案是 A [1]。")
 
-    monkeypatch.setattr(evaluate_rag.llm, "invoke", invoke)
-    monkeypatch.setattr(evaluate_rag.llm, "ainvoke", AsyncMock(return_value=SimpleNamespace(content='{"checks":[{"id":0,"supported":true,"quotes":[{"citation":1,"text":"答案是 A"}]}]}')))
+    class Judge:
+        def invoke(self, messages, **kwargs):
+            judge_calls.append((messages, kwargs))
+            return SimpleNamespace(content='{"faithfulness":0.9,"answer_relevance":0.8,"reason":"grounded"}')
+
+        async def ainvoke(self, messages, **kwargs):
+            judge_calls.append((messages, kwargs))
+            return SimpleNamespace(content='{"checks":[{"id":0,"supported":true,"quotes":[{"citation":1,"text":"答案是 A"}]}]}')
+
     report = asyncio.run(evaluate_rag._real_llm_scores(
         "答案是什么？",
         [{"content": "证据说明答案是 A。", "metadata": {}}],
+        generator_llm=Generator(),
+        judge_client=Judge(),
     ))
 
     assert report["faithfulness"] == 0.9
     assert report["answer_relevance"] == 0.8
-    assert [call[1]["max_tokens"] for call in calls] == [400, 200]
-    assert "任务规则" in calls[0][0][0][1]
+    assert [call[1]["max_tokens"] for call in generation_calls] == [400]
+    assert [call[1]["max_tokens"] for call in judge_calls] == [1800, 200]
+    assert "任务规则" in generation_calls[0][0][0][1]
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), True, None, "1.0", -0.1, 1.1])
 def test_real_judge_rejects_invalid_scores(monkeypatch, value):
     responses = iter([SimpleNamespace(content="答案[1]。"), SimpleNamespace(content=json.dumps(
         {"faithfulness": value, "answer_relevance": 1}))])
-    monkeypatch.setattr(evaluate_rag.llm, "invoke", lambda *args, **kwargs: next(responses))
+    class Generator:
+        def invoke(self, *args, **kwargs):
+            return next(responses)
+
+    class Judge:
+        def invoke(self, *args, **kwargs):
+            return next(responses)
+        async def ainvoke(self, *args, **kwargs):
+            return SimpleNamespace(content="{}")
+
     monkeypatch.setattr(evaluate_rag, "verify_evidence_answer", AsyncMock(return_value="答案[1]。"))
     with pytest.raises(ValueError, match="Invalid judge score"):
-        asyncio.run(evaluate_rag._real_llm_scores("答案？", [{"content": "答案是 A。"}]))
+        asyncio.run(evaluate_rag._real_llm_scores(
+            "答案？", [{"content": "答案是 A。"}], generator_llm=Generator(), judge_client=Judge()
+        ))
 
 
 def test_evaluation_shares_one_loop_across_samples(monkeypatch, tmp_path):
     loops = []
 
-    async def verify(state, answer):
+    async def verify(state, answer, invoke=None):
         loops.append(asyncio.get_running_loop())
+        assert invoke is not None
         return answer
 
     fixture = tmp_path / "synthetic.txt"
@@ -109,10 +193,32 @@ def test_evaluation_shares_one_loop_across_samples(monkeypatch, tmp_path):
     monkeypatch.setattr(evaluate_rag.vector_store, "delete_collection", lambda *args: None)
     monkeypatch.setattr(evaluate_rag, "retrieve", lambda *args: [
         {"content": "答案是 A。", "metadata": {"source": "synthetic.txt"}}])
-    responses = iter([SimpleNamespace(content="答案是 A[1]。"), SimpleNamespace(
-        content='{"faithfulness":1,"answer_relevance":1}')] * 3)
-    monkeypatch.setattr(evaluate_rag.llm, "invoke", lambda *args, **kwargs: next(responses))
-    monkeypatch.setattr(type(evaluate_rag.llm), "configured", property(lambda self: True))
+    generation_responses = iter([SimpleNamespace(content="答案是 A[1]。") for _ in range(3)])
+    judge_responses = iter([SimpleNamespace(content='{"faithfulness":1,"answer_relevance":1}') for _ in range(3)])
+    class Generator:
+        def invoke(self, *args, **kwargs):
+            return next(generation_responses)
+        def invoke_primary(self, *args, **kwargs):
+            return next(generation_responses)
+        def _get_primary(self):
+            return self
+        @property
+        def configured(self):
+            return True
+        @property
+        def status(self):
+            return {"configured": True, "primary": "deepseek-chat", "fallback": None}
+    class Judge:
+        def invoke(self, *args, **kwargs):
+            return next(judge_responses)
+        async def ainvoke(self, *args, **kwargs):
+            return SimpleNamespace(content='{"checks":[{"id":0,"supported":true,"quotes":[{"citation":1,"text":"答案是 A"}]}]}')
+    monkeypatch.setattr(evaluate_rag, "_get_judge_llm", Judge)
+    monkeypatch.setattr(evaluate_rag, "_evaluation_model_profiles", lambda: {
+        "generator": {"provider": "deepseek", "model": "deepseek-chat"},
+        "judge": {"provider": "dashscope", "model": "qwen-plus", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "key_source": "DASHSCOPE_API_KEY"},
+    })
+    monkeypatch.setattr(evaluate_rag, "llm", Generator())
     monkeypatch.setattr(evaluate_rag, "verify_evidence_answer", verify)
     report = evaluate_rag.evaluate(dataset, 5, False, llm_sample_size=3,
                                  input_cost_per_million=0.3, output_cost_per_million=0.6,
@@ -152,29 +258,49 @@ def test_real_evaluation_ingests_fresh_scope_then_deletes_it(tmp_path):
 
 
 def test_answer_points_are_scored_semantically_and_keep_reasons(monkeypatch):
-    calls = []
-    responses = iter([SimpleNamespace(content="甲方案于五月开放。"), SimpleNamespace(content=json.dumps({
+    generator_calls, judge_calls = [], []
+    generation_responses = iter([SimpleNamespace(content="甲方案于五月开放。")])
+    judge_responses = iter([SimpleNamespace(content=json.dumps({
         "faithfulness": 1, "answer_relevance": 1, "answer_points": [
             {"index": 0, "matched": True, "reason": "回答用五月表述了证据中的开放月份"},
             {"index": 1, "matched": False, "reason": "遗漏另一份资料中的冲突日期"}]}))])
-    def invoke(messages, **kwargs):
-        calls.append(messages)
-        return next(responses)
-    monkeypatch.setattr(evaluate_rag.llm, "invoke", invoke)
+    class Generator:
+        def invoke(self, messages, **kwargs):
+            generator_calls.append(messages)
+            return next(generation_responses)
+    class Judge:
+        def invoke(self, messages, **kwargs):
+            judge_calls.append(messages)
+            return next(judge_responses)
+        async def ainvoke(self, *args, **kwargs):
+            return SimpleNamespace(content="{}")
     monkeypatch.setattr(evaluate_rag, "verify_evidence_answer", AsyncMock(return_value="甲方案于五月开放。"))
-    report = asyncio.run(evaluate_rag._real_llm_scores("开放时间？", [], True, ["5月开放", "指出日期冲突"]))
+    report = asyncio.run(evaluate_rag._real_llm_scores(
+        "开放时间？", [], True, ["5月开放", "指出日期冲突"], Generator(), Judge()
+    ))
     assert report["answer_point_coverage"] == 0.5
     assert report["answer_points"][1]["reason"]
-    assert "5月开放" in calls[1][1][1]
+    assert "5月开放" in judge_calls[0][1][1]
+    assert len(generator_calls) == 1
 
 
 def test_missing_or_duplicate_point_judgments_fail_closed(monkeypatch):
-    responses = iter([SimpleNamespace(content="答案"), SimpleNamespace(content=json.dumps({
+    generator_responses = iter([SimpleNamespace(content="答案")])
+    judge_responses = iter([SimpleNamespace(content=json.dumps({
         "faithfulness": 1, "answer_relevance": 1, "answer_points": []}))])
-    monkeypatch.setattr(evaluate_rag.llm, "invoke", lambda *args, **kwargs: next(responses))
+    class Generator:
+        def invoke(self, *args, **kwargs):
+            return next(generator_responses)
+    class Judge:
+        def invoke(self, *args, **kwargs):
+            return next(judge_responses)
+        async def ainvoke(self, *args, **kwargs):
+            return SimpleNamespace(content="{}")
     monkeypatch.setattr(evaluate_rag, "verify_evidence_answer", AsyncMock(return_value="答案"))
     with pytest.raises(ValueError, match="answer point"):
-        asyncio.run(evaluate_rag._real_llm_scores("问题", [], True, ["必须覆盖的要点"]))
+        asyncio.run(evaluate_rag._real_llm_scores(
+            "问题", [], True, ["必须覆盖的要点"], Generator(), Judge()
+        ))
 
 
 def test_public_corpus_manifest_binds_report_to_source_and_labels():

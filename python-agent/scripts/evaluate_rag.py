@@ -9,6 +9,7 @@ import math
 import uuid
 import asyncio
 from pathlib import Path
+from urllib.parse import urlparse
 
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -25,6 +26,66 @@ from app.agents.prompts import QA_PROMPT  # noqa: E402
 from app.knowledge.citations import build_evidence_context, NO_EVIDENCE_ANSWER  # noqa: E402
 from app.knowledge.grounding import verify_evidence_answer, UNSUPPORTED_ANSWER, VERIFICATION_PROMPT  # noqa: E402
 from scripts.quality_policy import CostBudget, require_sanitized  # noqa: E402
+
+
+judge_llm = None
+
+
+def _judge_provider(base_url: str) -> str:
+    parsed = urlparse(base_url)
+    if parsed.scheme == "https" and parsed.hostname == "dashscope.aliyuncs.com" and parsed.port is None:
+        return "dashscope"
+    if parsed.scheme == "https" and parsed.hostname == "api.deepseek.com" and parsed.port is None:
+        return "deepseek"
+    return "custom"
+
+
+def _evaluation_model_profiles() -> dict[str, dict[str, str]]:
+    generator_provider = "deepseek" if settings.deepseek_api_key else "dashscope-fallback"
+    generator_model = settings.deepseek_model if settings.deepseek_api_key else settings.fallback_model
+    judge_provider = _judge_provider(settings.judge_base_url)
+    return {
+        "generator": {"provider": generator_provider, "model": generator_model},
+        "judge": {
+            "provider": judge_provider,
+            "model": settings.judge_model,
+            "key_source": "JUDGE_API_KEY" if settings.judge_api_key else "DASHSCOPE_API_KEY",
+        },
+    }
+
+
+def _build_judge_llm():
+    if not settings.deepseek_api_key:
+        raise RuntimeError(
+            "独立 RAG 评审要求 DEEPSEEK_API_KEY 作为生成模型，不能让生成和评审都落到同一备用模型"
+        )
+    api_key = settings.judge_api_key or settings.dashscope_api_key
+    if not api_key:
+        raise RuntimeError("独立 RAG 评审需要 JUDGE_API_KEY 或 DASHSCOPE_API_KEY")
+    profile = _evaluation_model_profiles()
+    if profile["judge"]["provider"] != "dashscope":
+        raise RuntimeError("JUDGE_BASE_URL 必须使用 HTTPS DashScope 官方兼容接口")
+    if settings.judge_model.casefold() == settings.deepseek_model.casefold():
+        raise RuntimeError("JUDGE_MODEL 不能与 DEEPSEEK_MODEL 相同")
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError as error:
+        raise RuntimeError("独立 RAG 评审需要 langchain-openai") from error
+    return ChatOpenAI(
+        model=settings.judge_model,
+        api_key=api_key,
+        base_url=settings.judge_base_url,
+        temperature=0,
+        timeout=35,
+        max_retries=1,
+    )
+
+
+def _get_judge_llm():
+    global judge_llm
+    if judge_llm is None:
+        judge_llm = _build_judge_llm()
+    return judge_llm
 
 
 def _fixture_path(case: dict) -> Path:
@@ -101,21 +162,34 @@ def _json_object(text: str) -> dict:
     return value
 
 
-async def _real_llm_scores(question: str, chunks: list[dict], answerable=True, expected_answer_points=None) -> dict:
+async def _real_llm_scores(
+    question: str,
+    chunks: list[dict],
+    answerable=True,
+    expected_answer_points=None,
+    generator_llm=None,
+    judge_client=None,
+) -> dict:
     points = expected_answer_points or []
     if not isinstance(points, list) or len(points) > 30 or any(not isinstance(point, str) or not point.strip() or len(point) > 2000 for point in points):
         raise ValueError("Invalid expected answer points")
     evidence, chunks = build_evidence_context(chunks[:5])
     prompt = QA_PROMPT.format(question=question, context=evidence, memory_context="暂无明确记录")
+    generator = generator_llm or llm
+    judge = judge_client or _get_judge_llm()
     generated = _content(
-        llm.invoke(
+        (generator.invoke if generator_llm else generator.invoke_primary)(
             [("human", prompt)],
             max_tokens=400,
         )
     )
-    answer = await verify_evidence_answer({"intent": "qa", "message": question, "retrieved_chunks": chunks}, generated)
+    answer = await verify_evidence_answer(
+        {"intent": "qa", "message": question, "retrieved_chunks": chunks},
+        generated,
+        invoke=judge.ainvoke,
+    )
     judge_response = _content(
-        llm.invoke(
+        judge.invoke(
             [
                 (
                     "system",
@@ -157,6 +231,8 @@ async def _real_llm_scores(question: str, chunks: list[dict], answerable=True, e
         "answer_points": point_scores if points else [],
         "answer_point_coverage": sum(item["matched"] for item in point_scores) / len(points) if points else None,
         "reason": str(judged.get("reason", "")),
+        "generator_model": _evaluation_model_profiles()["generator"],
+        "judge_model": _evaluation_model_profiles()["judge"],
         "estimated_input_tokens": max(
             1, len((prompt + evidence * 2 + generated * 2 + VERIFICATION_PROMPT + json.dumps(points, ensure_ascii=False)).encode("utf-8"))
         ),
@@ -246,6 +322,11 @@ async def _evaluate(
         if llm_sample_size > 0
         else None
     )
+    sample_indices = select_model_sample_indices(cases, llm_sample_size)
+    if sample_indices and not llm.configured:
+        raise RuntimeError("真实回答评测需要 DEEPSEEK_API_KEY")
+    generator_client = None
+    judge_client = _get_judge_llm() if sample_indices else None
     user_id = "rag_evaluation"
     kb_id = "run_" + uuid.uuid4().hex
     # This unique scope is new. Deleting it before ingestion would permanently
@@ -272,8 +353,6 @@ async def _evaluate(
     details = []
     category_stats: dict[str, dict[str, int]] = {}
     llm_details: list[dict] = []
-    sample_indices = select_model_sample_indices(cases, llm_sample_size)
-
     for case_index, case in enumerate(cases):
         started = time.perf_counter()
         chunks = retrieve(user_id, kb_id, case["question"], top_k)
@@ -355,7 +434,14 @@ async def _evaluate(
                 output_tokens=2400 + 120 * len(case.get("expected_answer_points", [])),
                 label=f"RAG 样本 {len(llm_details) + 1}",
             )
-            scores = await _real_llm_scores(case["question"], chunks, answerable, case.get("expected_answer_points", []))
+            scores = await _real_llm_scores(
+                case["question"],
+                chunks,
+                answerable,
+                case.get("expected_answer_points", []),
+                generator_llm=generator_client,
+                judge_client=judge_client,
+            )
             llm_details.append({"question": case["question"], **scores})
 
     count = max(1, len(cases))
@@ -427,6 +513,7 @@ async def _evaluate(
         "details": details,
         "failed_examples": [item for item in details if not item["passed"]],
         "real_llm_evaluation": {
+            "models": _evaluation_model_profiles() if llm_details else None,
             "answer_point_scoring_version": 1,
             "answer_point_coverage": (round(sum(item["matched"] for row in llm_details for item in row["answer_points"])
                                            / sum(len(row["answer_points"]) for row in llm_details), 4)

@@ -76,6 +76,31 @@ def test_fallback_llm_uses_dashscope_when_primary_key_is_missing(monkeypatch):
     assert using_fallback is True
 
 
+def test_explicit_primary_invoke_does_not_switch_to_fallback(monkeypatch):
+    monkeypatch.setattr(llm_module, "settings", SimpleNamespace(
+        deepseek_api_key="configured",
+        llm_daily_budget_usd=0,
+        llm_hourly_limit=0,
+    ))
+    client = llm_module.FallbackLLM()
+
+    class Primary:
+        def invoke(self, messages, **kwargs):
+            return "primary answer"
+
+    monkeypatch.setattr(client, "_get_primary", lambda: Primary())
+    monkeypatch.setattr(client, "_get_fallback", lambda: pytest.fail("fallback must not be selected"))
+
+    assert client.invoke_primary(["question"]) == "primary answer"
+
+
+def test_explicit_primary_invoke_rejects_missing_primary_key(monkeypatch):
+    monkeypatch.setattr(llm_module, "settings", SimpleNamespace(deepseek_api_key=""))
+
+    with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"):
+        llm_module.FallbackLLM().invoke_primary(["question"])
+
+
 def test_daily_budget_reserves_before_provider_call(monkeypatch):
     monkeypatch.setattr(
         llm_module,
