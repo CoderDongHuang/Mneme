@@ -2,6 +2,7 @@ import json
 import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.graph import END, START, StateGraph
 
 from app.agents.prompts import (
     GENERAL_PROMPT,
@@ -210,52 +211,89 @@ def build_llm_prompt(state: dict) -> str:
     return template.format(**values)
 
 
-def run_pre_llm_nodes(state: dict) -> dict:
-    user_id = state["user_id"]
-    session_id = state["session_id"]
+def _classify(state: dict) -> dict:
     with agent_trace_store.span(
-        user_id,
-        session_id,
-        "intent_classification",
+        state["user_id"], state["session_id"], "intent_classification",
         {"has_kb": bool(state.get("knowledge_base_ids"))},
     ):
         state.update(intent_classification_node(state))
-    if state["intent"] == "qa":
-        with agent_trace_store.span(
-            user_id,
-            session_id,
-            "knowledge_retrieval",
-            {"kb_count": len(state.get("knowledge_base_ids") or [])},
-        ):
-            state.update(knowledge_retrieval_node(state))
-        agent_trace_store.record(
-            user_id,
-            session_id,
-            "knowledge_retrieval.result",
-            "ok",
-            {
-                "chunk_count": len(state.get("retrieved_chunks", [])),
-                "kb_ids": state.get("knowledge_base_ids", []),
-            },
+    return state
+
+
+def _retrieve_knowledge(state: dict) -> dict:
+    user_id, session_id = state["user_id"], state["session_id"]
+    with agent_trace_store.span(
+        user_id, session_id, "knowledge_retrieval",
+        {"kb_count": len(state.get("knowledge_base_ids") or [])},
+    ):
+        state.update(knowledge_retrieval_node(state))
+    agent_trace_store.record(user_id, session_id, "knowledge_retrieval.result", "ok", {
+        "chunk_count": len(state.get("retrieved_chunks", [])),
+        "kb_ids": state.get("knowledge_base_ids", []),
+    })
+    return state
+
+
+def _retrieve_memory(state: dict) -> dict:
+    with agent_trace_store.span(state["user_id"], state["session_id"], "memory_retrieval"):
+        state.update(memory_retrieval_node(state))
+    return state
+
+
+def _retrieve_weak_points(state: dict) -> dict:
+    with agent_trace_store.span(state["user_id"], state["session_id"], "weak_point_retrieval"):
+        state.update(weak_point_retrieval_node(state))
+    return state
+
+
+def _generate_suggestion(state: dict) -> dict:
+    with agent_trace_store.span(state["user_id"], state["session_id"], "suggestion_generation"):
+        state.update(suggestion_generation_node(state))
+    return state
+
+
+def _general_context(state: dict) -> dict:
+    with agent_trace_store.span(state["user_id"], state["session_id"], "memory_context"):
+        state["memory_context"] = _memory_context(
+            state["user_id"], state["session_id"], include_history=state.get("conversation_history") is None
         )
-    elif state["intent"] == "review":
-        with agent_trace_store.span(user_id, session_id, "memory_retrieval"):
-            state.update(memory_retrieval_node(state))
-    elif state["intent"] == "suggest":
-        with agent_trace_store.span(user_id, session_id, "weak_point_retrieval"):
-            state.update(weak_point_retrieval_node(state))
-        with agent_trace_store.span(user_id, session_id, "suggestion_generation"):
-            state.update(suggestion_generation_node(state))
-    else:
-        with agent_trace_store.span(user_id, session_id, "memory_context"):
-            state["memory_context"] = _memory_context(
-                state["user_id"], state["session_id"], include_history=state.get("conversation_history") is None
-            )
+    return state
+
+
+def _record_completion(state: dict) -> dict:
     agent_trace_store.record(
-        user_id,
-        session_id,
-        "pre_llm.complete",
-        "ok",
+        state["user_id"], state["session_id"], "pre_llm.complete", "ok",
         {"intent": state.get("intent"), "confidence": state.get("confidence")},
     )
     return state
+
+
+def _route_intent(state: dict) -> str:
+    return state["intent"] if state["intent"] in {"qa", "review", "suggest"} else "general"
+
+
+def _build_pre_llm_graph():
+    graph = StateGraph(dict)
+    graph.add_node("classify", _classify)
+    graph.add_node("knowledge", _retrieve_knowledge)
+    graph.add_node("memory", _retrieve_memory)
+    graph.add_node("weak_points", _retrieve_weak_points)
+    graph.add_node("suggestion", _generate_suggestion)
+    graph.add_node("general", _general_context)
+    graph.add_node("complete", _record_completion)
+    graph.add_edge(START, "classify")
+    graph.add_conditional_edges("classify", _route_intent, {
+        "qa": "knowledge", "review": "memory", "suggest": "weak_points", "general": "general",
+    })
+    graph.add_edge("weak_points", "suggestion")
+    for node in ("knowledge", "memory", "suggestion", "general"):
+        graph.add_edge(node, "complete")
+    graph.add_edge("complete", END)
+    return graph.compile()
+
+
+_pre_llm_graph = _build_pre_llm_graph()
+
+
+def run_pre_llm_nodes(state: dict) -> dict:
+    return _pre_llm_graph.invoke(state)
