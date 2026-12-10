@@ -114,3 +114,10 @@ python python-agent/scripts/evaluate_rag.py --input-cost-per-million 0.15
 
 DashScope embedding 通过已有 aiohttp 访问同一 REST 模型接口，保留输入、代理环境与向量空间。asyncio.timeout + ClientTimeout 对多地址连接、响应和完整正文设置十秒总时限，拒绝重定向；失败保留旧索引、返回可重试错误，不用本地哈希向量替代，不自动重试确认写入。SDK 的 timeout 不能作为等价网络总时限。
 同步 Qdrant 回调无运行循环时创建循环，否则在自有线程运行并等待退出；超时取消真实请求、关闭会话/循环并加入线程，不仅中止 Future 等待。调用方仍可能阻塞至返回/超时，操作系统和 DNS 清理不具备硬实时保证。`tests/test_embedding.py` 的本地 HTTP 验证使用正式十秒时限，覆盖慢正文、延迟、线程退出与不切换向量空间。无数据库迁移；部署结束在途请求并保留匹配数据/镜像/配置。完整后台记忆生命周期仍待验收。
+
+
+## 可追溯的公开资料回归
+
+`python-agent/evaluation/rfc9110_http_status_manifest.json` 记录 RFC 9110 原文 SHA-256、公开来源与 IETF Trust 授权说明、章节范围、入库摘录摘要、评测集摘要和标注身份。12 道 HTTP 状态码问题各自关联标准章节及预期证据词条。题目和证据词条由 Codex 辅助编写，标注作者及待独立人工复核状态保存在 manifest 和报告中。
+
+设置 `MNEME_OFFLINE_EMBEDDINGS=true`、`RETRIEVER_FOCUS_GATE_ENABLED=false` 后，运行 `python scripts/evaluate_rag.py --dataset evaluation/rfc9110_http_status_cases.json --manifest evaluation/rfc9110_http_status_manifest.json --thresholds evaluation/rfc9110_retrieval_thresholds.json --report ../artifacts/rag-rfc9110-http-status.json` 可重跑来源验证与跨语种离线检索评测。该集只有可回答题，独立门限文件仅包含有样本的指标，质量与 P95 门限沿用离线基准。报告记录数据集与 manifest 摘要、实际入库语料摘要、检索及解析源码摘要、来源和章节、标注身份、唯一运行 ID、时间及评测器摘要。文本摘要将 CRLF 归一为 LF，使 Windows 与 Linux 保持一致。Python CI 运行两轮该数据集，校验不同运行 ID、同配置与通过门限后比较趋势并归档报告。初次默认配置发现 410/413 两题被中文名词过滤拒绝，英文原文缺少对应中文字面形式。跨语种配置使用已有 focus gate 开关关闭这一词法过滤，报告明确记录该配置。默认配置的失败样本仍需作为跨语种适用边界核对。`python scripts/compare_quality_reports.py --baseline <baseline.json> --candidate <candidate.json> --report <comparison.json>` 校验同版本数据集、嵌入模型和检索配置的连续报告并保留失败样本。

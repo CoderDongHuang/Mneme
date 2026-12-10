@@ -1,0 +1,170 @@
+[
+  {
+    "id": "http-400",
+    "question": "RFC 9110 中 400 Bad Request 表示什么情况？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "malformed request syntax",
+      "client error"
+    ],
+    "source_section": "15.5.1"
+  },
+  {
+    "id": "http-401",
+    "question": "RFC 9110 对 401 Unauthorized 的认证凭据和响应头有什么要求？",
+    "category": "authentication",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "valid authentication credentials",
+      "WWW-Authenticate"
+    ],
+    "source_section": "15.5.2"
+  },
+  {
+    "id": "http-403",
+    "question": "RFC 9110 中 403 Forbidden 如何描述服务器拒绝请求？",
+    "category": "authentication",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "understood the request",
+      "refuses to fulfill"
+    ],
+    "source_section": "15.5.4"
+  },
+  {
+    "id": "http-404",
+    "question": "RFC 9110 中 404 Not Found 说明了什么，何时优先使用 410？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "current representation",
+      "410 (Gone)",
+      "permanent"
+    ],
+    "source_section": "15.5.5"
+  },
+  {
+    "id": "http-405",
+    "question": "RFC 9110 要求 405 Method Not Allowed 响应包含什么？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "not supported",
+      "Allow header field"
+    ],
+    "source_section": "15.5.6"
+  },
+  {
+    "id": "http-408",
+    "question": "RFC 9110 中 408 Request Timeout 指什么？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "complete request message",
+      "prepared to wait"
+    ],
+    "source_section": "15.5.9"
+  },
+  {
+    "id": "http-409",
+    "question": "RFC 9110 中 409 Conflict 通常表示什么状态问题？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "conflict with the current state",
+      "PUT request"
+    ],
+    "source_section": "15.5.10"
+  },
+  {
+    "id": "http-410",
+    "question": "RFC 9110 如何区分 410 Gone 和无法确认永久性的资源缺失？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "likely to be permanent",
+      "404 (Not Found)"
+    ],
+    "source_section": "15.5.11"
+  },
+  {
+    "id": "http-412",
+    "question": "RFC 9110 中 412 Precondition Failed 会怎样影响请求方法？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "evaluated to false",
+      "prevent the request method"
+    ],
+    "source_section": "15.5.13"
+  },
+  {
+    "id": "http-413",
+    "question": "RFC 9110 对 413 Content Too Large 的临时情况，Retry-After 字段建议等待多久？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "If the condition is temporary",
+      "Retry-After"
+    ],
+    "source_section": "15.5.14"
+  },
+  {
+    "id": "http-415",
+    "question": "RFC 9110 中 415 Unsupported Media Type 指什么？",
+    "category": "client-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "format not supported by this method"
+    ],
+    "source_section": "15.5.16"
+  },
+  {
+    "id": "http-503",
+    "question": "RFC 9110 中 503 Service Unavailable 怎样描述服务状态？",
+    "category": "server-errors",
+    "answerable": true,
+    "fixture": "evaluation/fixtures/rfc9110-http-status-sections.txt",
+    "source_name": "RFC 9110 HTTP status sections",
+    "expected_source": "RFC 9110 HTTP status sections",
+    "expected_terms": [
+      "temporary overload",
+      "Retry-After"
+    ],
+    "source_section": "15.6.4"
+  }
+]

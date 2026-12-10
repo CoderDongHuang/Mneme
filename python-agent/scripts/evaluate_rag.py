@@ -1,4 +1,5 @@
 import argparse
+import re
 import json
 import os
 import sys
@@ -51,9 +52,9 @@ def _relevant(chunk: dict, case: dict) -> bool:
     metadata = chunk.get("metadata", {})
     if metadata.get("source") not in _expected_sources(case):
         return False
-    content = str(chunk.get("content", "")).casefold()
+    content = re.sub(r"\s+", " ", str(chunk.get("content", "")).casefold())
     if not all(
-        str(term).casefold() in content for term in case.get("expected_terms", [])
+        re.sub(r"\s+", " ", str(term).casefold()) in content for term in case.get("expected_terms", [])
     ):
         return False
     expected_page = case.get("expected_page")
@@ -177,6 +178,36 @@ def select_model_sample_indices(cases, size):
     return set((selected + [i for i in range(len(cases)) if i not in selected])[:size])
 
 
+def _stable_file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def validate_dataset_manifest(manifest_path: Path, dataset_path: Path) -> dict:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("dataset_file") != dataset_path.name:
+        raise ValueError("评测 manifest 与数据集文件不匹配")
+    if _stable_file_sha256(dataset_path) != manifest.get("dataset_sha256"):
+        raise ValueError("评测数据集摘要与 manifest 不匹配")
+    source = manifest.get("source")
+    if not isinstance(source, dict) or not source.get("url", "").startswith("https://"):
+        raise ValueError("评测来源 URL 无效")
+    excerpt = manifest_path.parent / str(source.get("excerpt_file", ""))
+    if not excerpt.is_file() or _stable_file_sha256(excerpt) != source.get("excerpt_sha256"):
+        raise ValueError("评测来源摘录缺失或摘要不匹配")
+    labeling = manifest.get("labeling")
+    if not isinstance(labeling, dict) or labeling.get("case_count") != len(json.loads(dataset_path.read_text(encoding="utf-8"))):
+        raise ValueError("评测标注信息与样本数量不匹配")
+    cases = json.loads(dataset_path.read_text(encoding="utf-8"))
+    excerpt = excerpt.resolve()
+    if any(_fixture_path(case).resolve() != excerpt for case in cases):
+        raise ValueError("评测样本资料与来源清单不一致")
+    if any(case.get("source_section") and case.get("source_section") not in source.get("sections", []) for case in cases):
+        raise ValueError("评测样本章节缺少来源关联")
+    if not labeling.get("author") or not labeling.get("review_status"):
+        raise ValueError("评测标注身份或复核状态缺失")
+    return manifest
+
+
 def evaluate(
     dataset_path: Path,
     top_k: int,
@@ -186,24 +217,26 @@ def evaluate(
     output_cost_per_million: float = 0.0,
     max_estimated_cost: float = 0.0,
     require_sanitized_dataset: bool = False,
+    manifest_path: Path | None = None,
 ) -> dict:
     # One loop for the entire run: the provider reuses an asynchronous HTTP
     # client whose connections cannot move between closed per-sample loops.
     return asyncio.run(_evaluate(
         dataset_path, top_k, keep, input_cost_per_million, llm_sample_size,
-        output_cost_per_million, max_estimated_cost, require_sanitized_dataset,
+        output_cost_per_million, max_estimated_cost, require_sanitized_dataset, manifest_path,
     ))
 
 
 async def _evaluate(
     dataset_path, top_k, keep, input_cost_per_million, llm_sample_size,
-    output_cost_per_million, max_estimated_cost, require_sanitized_dataset,
+    output_cost_per_million, max_estimated_cost, require_sanitized_dataset, manifest_path,
 ):
     cases = json.loads(dataset_path.read_text(encoding="utf-8"))
     if not isinstance(cases, list) or not cases:
         raise ValueError("评测集必须是非空 JSON 数组")
     if require_sanitized_dataset:
         require_sanitized(cases)
+    manifest = validate_dataset_manifest(manifest_path, dataset_path) if manifest_path else None
     budget = (
         CostBudget(
             max_estimated_cost,
@@ -284,9 +317,7 @@ async def _evaluate(
                 reciprocal_rank += 1 / rank
                 stats["hits"] += 1
             evidence_terms = case.get("expected_terms", [])
-            top_content = (
-                str(chunks[0].get("content", "")).casefold() if chunks else ""
-            )
+            top_content = re.sub(r"\s+", " ", str(chunks[0].get("content", "")).casefold()) if chunks else ""
             faithfulness_hits += bool(
                 rank
                 and all(
@@ -301,6 +332,7 @@ async def _evaluate(
                 "id": case.get("id", f"case-{len(details) + 1:03d}"),
                 "question": case["question"],
                 "category": category,
+                "source_section": case.get("source_section"),
                 "answerable": answerable,
                 "rank": rank,
                 "chunks": len(chunks),
@@ -338,9 +370,21 @@ async def _evaluate(
     )
     report = {
         "schema_version": 4,
-        "dataset": {"path": dataset_path.name, "sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest()},
+        "dataset": {"path": dataset_path.name, "sha256": _stable_file_sha256(dataset_path),
+                    **({"manifest_path": manifest_path.name,
+                        "manifest_sha256": _stable_file_sha256(manifest_path),
+                        "dataset_id": manifest["dataset_id"], "version": manifest["version"],
+                        "source": manifest["source"], "labeling": manifest["labeling"]}
+                       if manifest else {})},
+        "evaluation_run": {"run_id": uuid.uuid4().hex, "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                           "evaluator_sha256": _stable_file_sha256(Path(__file__))},
         "evaluation_scope": "retrieval baseline; optional production-prompt generation + claim verification + model judge",
         "configuration": {"embedding_model": embeddings.profile(), "top_k": top_k, "chat_models": llm.status,
+                          "corpus": {source: _stable_file_sha256(path) for source, path in sorted(fixtures.items())},
+                          "implementation": {name: _stable_file_sha256(AGENT_DIR / name) for name in (
+                              "app/knowledge/retriever.py", "app/knowledge/lexical_index.py",
+                              "app/knowledge/chunking.py", "app/knowledge/document_parser.py",
+                              "app/knowledge/reranker.py", "app/utils/embedding.py")},
                           "retrieval": {"rewrite_enabled": settings.retriever_rewrite_enabled,
                                         "reranker_enabled": settings.reranker_enabled,
                                         "reranker_provider": settings.reranker_provider,
@@ -369,8 +413,10 @@ async def _evaluate(
         "evidence_hit_recall": round(
             citation_recall_hits / answerable_denominator, 4
         ),
-        "no_answer_evidence_absence": round(
-            abstention_hits / max(1, unanswerable_count), 4
+        "no_answer_evidence_absence": (
+            round(abstention_hits / unanswerable_count, 4)
+            if unanswerable_count
+            else None
         ),
         "mean_latency_ms": round(sum(latencies) / count, 2),
         "p95_latency_ms": round(_percentile(latencies, 0.95), 2),
@@ -388,18 +434,34 @@ async def _evaluate(
             "status": "completed" if llm_details else "disabled",
             "samples": len(llm_details),
             "unanswerable_samples": sum(not item["answerable"] for item in llm_details),
-            "answer_abstention_accuracy": round(sum(item["refused"] for item in llm_details if not item["answerable"]) / max(1, sum(not item["answerable"] for item in llm_details)), 4),
-            "answerable_refusal_rate": round(sum(item["refused"] for item in llm_details if item["answerable"]) / max(1, sum(item["answerable"] for item in llm_details)), 4),
-            "cost_estimate_method": "UTF-8 byte upper bounds plus maximum verification output; not provider billing",
-            "faithfulness": round(
-                sum(item["faithfulness"] for item in llm_details)
-                / max(1, len(llm_details)),
-                4,
+            "answer_abstention_accuracy": (
+                round(
+                    sum(item["refused"] for item in llm_details if not item["answerable"])
+                    / sum(not item["answerable"] for item in llm_details),
+                    4,
+                )
+                if any(not item["answerable"] for item in llm_details)
+                else None
             ),
-            "answer_relevance": round(
-                sum(item["answer_relevance"] for item in llm_details)
-                / max(1, len(llm_details)),
-                4,
+            "answerable_refusal_rate": (
+                round(
+                    sum(item["refused"] for item in llm_details if item["answerable"])
+                    / sum(item["answerable"] for item in llm_details),
+                    4,
+                )
+                if any(item["answerable"] for item in llm_details)
+                else None
+            ),
+            "cost_estimate_method": "UTF-8 byte upper bounds plus maximum verification output; not provider billing",
+            "faithfulness": (
+                round(sum(item["faithfulness"] for item in llm_details) / len(llm_details), 4)
+                if llm_details
+                else None
+            ),
+            "answer_relevance": (
+                round(sum(item["answer_relevance"] for item in llm_details) / len(llm_details), 4)
+                if llm_details
+                else None
             ),
             "estimated_input_tokens": llm_input_tokens,
             "estimated_output_tokens": llm_output_tokens,
@@ -475,6 +537,7 @@ def main() -> None:
     parser.add_argument("--require-sanitized", action="store_true")
     parser.add_argument("--real-llm-thresholds", type=Path)
     parser.add_argument("--dataset-version")
+    parser.add_argument("--manifest", type=Path, help="验证数据集与公开来源摘要并写入报告")
     arguments = parser.parse_args()
     report = evaluate(
                 arguments.dataset,
@@ -485,6 +548,7 @@ def main() -> None:
                 arguments.output_cost_per_million,
                 arguments.max_estimated_cost,
                 arguments.require_sanitized,
+                arguments.manifest,
             )
     if arguments.dataset_version:
         report["dataset"]["version"] = arguments.dataset_version

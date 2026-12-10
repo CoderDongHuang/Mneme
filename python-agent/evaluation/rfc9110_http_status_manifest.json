@@ -1,0 +1,50 @@
+{
+  "dataset_id": "mneme-rfc9110-http-status-semantics",
+  "version": "rfc9110-2022-06-v1",
+  "domain": "HTTP semantics used by the Java Gateway and Agent APIs",
+  "data_classification": "public-standard-excerpt",
+  "source": {
+    "title": "HTTP Semantics",
+    "rfc": "RFC 9110",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+    "publisher": "RFC Editor",
+    "published": "2022-06",
+    "license": "IETF Trust Legal Provisions, Section 4.c",
+    "license_url": "https://trustee.ietf.org/license-info/",
+    "original_sha256": "21c1cdce6ab0e5509b04d84a28000836c7a087cf786efe6f04877ebfff47232a",
+    "excerpt_file": "fixtures/rfc9110-http-status-sections.txt",
+    "excerpt_sha256": "77aa0dd2a9a86feaece753a918382b0b06c79c181db5c8a1a0a5a9f994495bf3",
+    "sections": [
+      "15.5.1",
+      "15.5.10",
+      "15.5.11",
+      "15.5.13",
+      "15.5.14",
+      "15.5.16",
+      "15.5.2",
+      "15.5.3",
+      "15.5.4",
+      "15.5.5",
+      "15.5.6",
+      "15.5.8",
+      "15.5.9",
+      "15.6.4"
+    ]
+  },
+  "dataset_file": "rfc9110_http_status_cases.json",
+  "dataset_sha256": "19bfed2ea85382000619ff143d41b047a28afa534e94985ec05a15b7457c7dcc",
+  "labeling": {
+    "method": "source-linked question, answerability and evidence-term annotations",
+    "author": "AI-assisted draft prepared with Codex",
+    "review_status": "independent-human-review-pending",
+    "case_count": 12
+  },
+  "hash_normalization": "UTF-8 bytes with CRLF normalized to LF",
+  "evaluation_profile": {
+    "name": "offline-cross-language-retrieval",
+    "focus_gate_enabled": false,
+    "scope": "12 answerable Chinese questions over English RFC sections; no unanswerable samples",
+    "embedding": "deterministic offline vectors",
+    "thresholds_file": "rfc9110_retrieval_thresholds.json"
+  }
+}

@@ -38,8 +38,23 @@ def _get(value: dict[str, Any], path: str) -> Any:
 
 
 def compare(baseline: dict, candidate: dict, max_regression: float = 0.05) -> dict:
+    if isinstance(max_regression, bool) or not math.isfinite(max_regression) or max_regression < 0:
+        raise ValueError("max_regression must be finite and nonnegative")
     metrics = {}
     failures = []
+    for label, report in (("baseline", baseline), ("candidate", candidate)):
+        gate = report.get("quality_gate")
+        if gate is not None and (gate.get("status") != "passed" or gate.get("failures")):
+            failures.append(f"{label} quality gate did not pass")
+    for path in ("dataset.manifest_sha256", "configuration.corpus", "configuration.implementation",
+                 "evaluation_run.evaluator_sha256"):
+        before, after = _get(baseline, path), _get(candidate, path)
+        if (before is not None or after is not None) and before != after:
+            failures.append(f"{path} changed; reports are not comparable")
+    before_run, after_run = _get(baseline, "evaluation_run.run_id"), _get(candidate, "evaluation_run.run_id")
+    if before_run is not None or after_run is not None:
+        if not before_run or not after_run or before_run == after_run:
+            failures.append("distinct evaluation run identities are required")
     for path in ("schema_version", "dataset.version", "dataset.sha256", "configuration.embedding_model", "configuration.top_k",
                  "configuration.no_answer_scoring_version", "configuration.focus_gate_enabled"):
         before, after = _get(baseline, path), _get(candidate, path)
@@ -55,9 +70,12 @@ def compare(baseline: dict, candidate: dict, max_regression: float = 0.05) -> di
                      "configuration.verification_prompt_sha256", "configuration.answer_point_scoring_version"):
             if _get(baseline, path) != _get(candidate, path):
                 failures.append(f"{path} changed; model reports are not comparable")
+    model_metrics_comparable = baseline_has_model and candidate_has_model
     if _get(baseline, "configuration.retrieval") != _get(candidate, "configuration.retrieval"):
         failures.append("configuration.retrieval changed; reports are not comparable")
     for name in DEFAULT_METRICS:
+        if name.startswith("real_llm_evaluation.") and not model_metrics_comparable:
+            continue
         before = _get(baseline, name)
         after = _get(candidate, name)
         if before is None:
