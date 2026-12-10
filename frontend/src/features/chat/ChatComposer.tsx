@@ -1,6 +1,28 @@
+import type { FormEvent, KeyboardEvent } from 'react'
+import type { RetrievalScope } from './types'
 import { ArrowUp, BookOpen, CircleStop, FileText, Quote } from 'lucide-react'
 import RetrievalFilters from '../../components/RetrievalFilters'
 import { t } from '../../i18n'
+
+type Props = {
+  draft: string
+  onDraftChange: (value: string) => void
+  onSend: (event?: FormEvent) => void
+  switching: boolean
+  canSend: boolean
+  streaming: boolean
+  stopBusy: boolean
+  onStop: () => void
+  knowledgeBasesUnavailable: boolean
+  selectedKbIds: string[]
+  retrievalFilters: RetrievalScope
+  onRetrievalFiltersChange: (value: RetrievalScope) => void
+  selectedLabel: string
+  sourceCount: number
+  onOpenKnowledge: () => void
+  onToggleKnowledgeMenu: () => void
+  onOpenSources: () => void
+}
 
 export default function ChatComposer({
   draft,
@@ -20,8 +42,8 @@ export default function ChatComposer({
   onOpenKnowledge,
   onToggleKnowledgeMenu,
   onOpenSources,
-}) {
-  function handleKeyDown(event) {
+}: Props) {
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault()
       onSend()

@@ -3,8 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 const identity = value => value
 // Each region can finish or retry independently. Invalidating a read before a
 // mutation prevents its old snapshot from overwriting the mutation receipt.
+/**
+ * @template T
+ * @param {(options: { signal: AbortSignal }) => Promise<T>} read
+ * @param {(value: unknown) => boolean} valid
+ * @param {(value: T) => T} [select]
+ */
 export default function useIndependentRead(read, valid, select = identity) {
-  const [state, setState] = useState({ data: null, loading: true, error: false })
+  const [state, setState] = useState(/** @type {{ data: T | null, loading: boolean, error: boolean }} */ ({ data: null, loading: true, error: false }))
   const mounted = useRef(false)
   const generation = useRef(0)
   const flight = useRef(null)
@@ -41,7 +47,7 @@ export default function useIndependentRead(read, valid, select = identity) {
     void refresh()
     return () => { mounted.current = false; invalidate() }
   }, [refresh, invalidate])
-  const commit = useCallback(update => {
+  const commit = useCallback(/** @param {(value: T) => T} update */ update => {
     invalidate()
     if (mounted.current) setState(old => ({ ...old, data: update(old.data || []) }))
   }, [invalidate])

@@ -57,3 +57,9 @@
 所有时刻以 UTC 保存：JDBC 必须设置 `connectionTimeZone=UTC`、`forceConnectionTimeZoneToSession=true`，连接初始化 `SET time_zone = '+00:00'`；Python MySQL 同样使用 UTC。SQL DATETIME 无时区，历史无偏移 SQL/ISO 值按 UTC 解释。Python 持久化 ISO 使用 +00:00；过期、排序、衰减前解析为时刻，不比较字符串。归档导入保留偏移所指时刻。
 前端复用 `utils/dates.js` / `useDateFormatter()`，按保存的语言及 IANA 时区显示，由 Intl 处理夏令时。缺失/非法时间显示 `—`。计划 target_date 和服务端统计 day 是日历日期，不做时差平移；复习 due_at、会话筛选和卡片归属按用户时区。当前日统计采用服务端 UTC 聚合，切换时区不改变该口径。
 自定义过 JVM/MySQL 时区的旧部署须先备份、核实已知记录和源时区，再在维护窗口转换；夏令时回拨的歧义不能用固定偏移猜测。恢复后核对会话有效期、文档版本时间及到期卡。回归覆盖午夜、显式/无偏移、夏令时、日历日期与中英文偏好持久化。
+
+## 聊天核心类型检查
+
+聊天状态 Hook、消息与输入组件、历史归一化和 SSE 解析使用 TypeScript。
+SSE 事件复用生成的共享契约类型，并在运行时校验通过后分派。历史引用沿用旧格式可空字段兼容。
+`npm run typecheck` 执行严格类型检查，生产构建首先执行类型检查，JS/JSX 页面与 TS/TSX 模块由 Vite 共同构建。
