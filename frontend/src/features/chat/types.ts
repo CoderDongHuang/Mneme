@@ -1,4 +1,4 @@
-import type { StreamSource, StreamMemory } from '../../api/generated/chat-stream'
+import type { ChatStreamPayloads, StreamSource, StreamMemory } from '../../api/generated/chat-stream'
 import type { ChatSession } from '../../api/generated/chat-session'
 
 export type ChatCitation = {
@@ -10,6 +10,7 @@ export type ChatMessage = {
   role: 'user' | 'assistant' | 'system'
   content: string
   status?: string
+  phase?: ChatStreamPayloads['phase']['stage']
   errorCode?: string | null
   error?: string
   sources?: ChatCitation[]

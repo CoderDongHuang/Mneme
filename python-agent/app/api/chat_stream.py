@@ -105,6 +105,7 @@ async def chat_stream(request: ChatRequest, http_request: Request = None) -> Str
                 if evidence_mode and not state.get("retrieved_chunks"):
                     answer = NO_EVIDENCE_ANSWER
                 else:
+                    yield _event("phase", {"stage": "generating"})
                     async with aclosing(model_events()) as events:
                         async for event in events:
                             if evidence_mode:
@@ -127,6 +128,7 @@ async def chat_stream(request: ChatRequest, http_request: Request = None) -> Str
 
             if evidence_mode:
                 phase = "grounding_failed"
+                yield _event("phase", {"stage": "verifying"})
                 answer = await verify_evidence_answer(state, answer)
                 yield _event("token", {"content": answer})
 

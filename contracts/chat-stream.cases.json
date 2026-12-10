@@ -1,6 +1,12 @@
 [
   {"id":"start","event":"start","valid":true,"data":{"session_id":"42","request_id":"request-1","answer_generation":1}},
   {"id":"start-integral-number","event":"start","valid":true,"data":{"session_id":"42","request_id":"request-1","answer_generation":1.0}},
+  {"id":"phase-generating","event":"phase","valid":true,"data":{"stage":"generating"}},
+  {"id":"phase-verifying","event":"phase","valid":true,"data":{"stage":"verifying"}},
+  {"id":"phase-persisting","event":"phase","valid":true,"data":{"stage":"persisting"}},
+  {"id":"phase-missing","event":"phase","valid":false,"data":{}},
+  {"id":"phase-unknown","event":"phase","valid":false,"data":{"stage":"completed"}},
+  {"id":"phase-private-extra","event":"phase","valid":false,"data":{"stage":"verifying","answer":"private"}},
   {"id":"start-empty-request","event":"start","valid":false,"data":{"session_id":"42","request_id":"","answer_generation":1}},
   {"id":"start-bool-generation","event":"start","valid":false,"data":{"session_id":"42","request_id":"r","answer_generation":true}},
   {"id":"start-string-generation","event":"start","valid":false,"data":{"session_id":"42","request_id":"r","answer_generation":"1"}},

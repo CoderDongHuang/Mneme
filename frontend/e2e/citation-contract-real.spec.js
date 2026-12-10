@@ -79,7 +79,7 @@ test('真实 PDF 同步、SSE、持久引用与重放采用同一数字坐标契
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
-      let buffer = ''; let answer = ''; let sources
+      let buffer = ''; let answer = ''; let sources; const phases = []; const order = []
       try {
         while (true) {
           const next = await reader.read()
@@ -92,9 +92,11 @@ test('真实 PDF 同步、SSE、持久引用与重放采用同一数字坐标契
             if (!name) continue
             const data = JSON.parse(frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n'))
             if (name === 'error' || name === 'stopped') throw new Error(`Unexpected ${name}`)
+            order.push(name === 'phase' ? data.stage : name)
+            if (name === 'phase') phases.push(data.stage)
             if (name === 'meta') sources = data.sources
             if (name === 'token') answer += data.content
-            if (name === 'done') return { answer, sources, replayed: data.replayed === true }
+            if (name === 'done') return { answer, sources, phases, order, replayed: data.replayed === true }
           }
         }
       } finally { await reader.cancel(); reader.releaseLock() }
@@ -102,6 +104,9 @@ test('真实 PDF 同步、SSE、持久引用与重放采用同一数字坐标契
     const streamed = await stream({ ...message, request_id: randomUUID() })
     expect(streamed.answer).toContain('QZ-7294')
     expect(streamed.replayed).toBe(false)
+    expect(streamed.phases).toEqual(['generating', 'verifying', 'persisting'])
+    expect(streamed.order.indexOf('verifying')).toBeLessThan(streamed.order.indexOf('token'))
+    expect(streamed.order.indexOf('persisting')).toBeLessThan(streamed.order.indexOf('done'))
     verifySources(streamed.sources, document.id)
     const history = await api('get', `/sessions/${session.id}/messages`)
     const assistant = history.filter(item => item.role === 'assistant')

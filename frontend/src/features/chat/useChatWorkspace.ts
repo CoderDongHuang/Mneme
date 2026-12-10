@@ -173,6 +173,8 @@ export default function useChatWorkspace(workspace: boolean) {
             active.terminal = true
           } else if (name === 'meta') {
             setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, sources: data.sources || [], intent: data.intent } : message))
+          } else if (name === 'phase') {
+            updateAssistant({ phase: data.stage })
           } else if (name === 'token') {
             setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, content: message.content + (data.content || '') } : message))
           } else if (name === 'memory') {

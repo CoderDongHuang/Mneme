@@ -56,6 +56,25 @@ class ChatStreamTerminalTest {
         }
     }
 
+    @Test void phasesAreForwardedAndPersistencePhasePrecedesCommitAndDone() throws Exception {
+        String body = "event: phase\ndata: {\"stage\":\"generating\"}\n\n"
+            + "event: phase\ndata: {\"stage\":\"verifying\"}\n\n" + success();
+        try (var fixture = new Fixture(body, false)) {
+            var output = new ByteArrayOutputStream();
+            doAnswer(call -> {
+                assertThat(output.toString(StandardCharsets.UTF_8)).contains("\"stage\":\"persisting\"")
+                    .doesNotContain("event: done");
+                return null;
+            }).when(fixture.sessions).finishAnswer(eq(2L), eq(3L), eq("answer"), eq("[]"));
+            fixture.run(output);
+            String wire = output.toString(StandardCharsets.UTF_8);
+            assertThat(wire.indexOf("generating")).isLessThan(wire.indexOf("verifying"));
+            assertThat(wire.indexOf("verifying")).isLessThan(wire.indexOf("event: token"));
+            assertThat(wire.indexOf("persisting")).isLessThan(wire.indexOf("event: done"));
+            verify(fixture.sessions).finishAnswer(2L, 3L, "answer", "[]");
+        }
+    }
+
     private static String withCandidates() {
         return "event: token\ndata: {\"content\":\"answer\"}\n\n"
             + "event: memory\ndata: {\"pending\":[{\"temp_id\":\"m1\",\"content\":\"private candidate\",\"category\":\"preference\",\"confidence\":0.8}]}\n\n"

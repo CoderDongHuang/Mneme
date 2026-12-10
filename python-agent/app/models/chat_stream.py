@@ -56,6 +56,10 @@ class Meta(Payload):
     intent: str | None = None
 
 
+class Phase(Payload):
+    stage: Literal["generating", "verifying", "persisting"]
+
+
 class Token(Payload):
     content: str
 
@@ -99,10 +103,10 @@ class Stopped(Payload):
 
 
 EVENT_MODELS = {
-    "start": Start, "meta": Meta, "token": Token, "memory": Memory,
+    "start": Start, "meta": Meta, "phase": Phase, "token": Token, "memory": Memory,
     "done": Done, "error": Error, "stopped": Stopped, "completion": Completion,
 }
-AGENT_EVENTS = ("meta", "token", "memory", "completion", "done", "error")
+AGENT_EVENTS = ("meta", "phase", "token", "memory", "completion", "done", "error")
 AGENT_ONLY_EVENTS = ("completion",)
 TERMINAL_EVENTS = ("done", "error", "stopped")
 

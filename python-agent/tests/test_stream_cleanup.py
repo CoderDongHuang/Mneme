@@ -73,6 +73,7 @@ def test_explicit_stop_closes_nested_generator_before_return(monkeypatch):
         response = await module.chat_stream(ChatRequest(user_id="qa", session_id="qa", message="hello"))
         stream = response.body_iterator
         assert "event: meta" in await anext(stream)
+        assert '"stage": "generating"' in await anext(stream)
         assert "event: token" in await anext(stream)
         await stream.aclose()
         assert provider.closes == 1 and provider.reads == 1
@@ -86,6 +87,7 @@ def test_cancelling_pending_provider_read_closes_without_memory_or_error_event(m
         module, complete = configure(monkeypatch, provider)
         response = await module.chat_stream(ChatRequest(user_id="qa", session_id="qa", message="hello"))
         stream = response.body_iterator
+        await anext(stream)
         await anext(stream)
         task = asyncio.create_task(anext(stream))
         await provider.started.wait()

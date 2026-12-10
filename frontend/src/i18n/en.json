@@ -1438,5 +1438,9 @@
   "本地回退": "Local fallback",
   "已根据资料生成规则题。原因：{0}。": "Rule-based questions were generated from your material. Reason — {0}.",
   "历史测验的生成来源未记录。": "The generation source was not recorded for this older quiz.",
-  "根据资料生成测验。模型不可用时会生成本地规则题，并标明来源与原因。": "Generate a quiz from your material. When the model is unavailable, local rule-based questions show their source and reason."
+  "根据资料生成测验。模型不可用时会生成本地规则题，并标明来源与原因。": "Generate a quiz from your material. When the model is unavailable, local rule-based questions show their source and reason.",
+  "正在生成回答…": "Generating the answer…",
+  "正在核验引用与结论…": "Verifying citations and claims…",
+  "正在保存回答…": "Saving the answer…",
+  "正在连接服务并准备上下文…": "Connecting and preparing context…"
 }

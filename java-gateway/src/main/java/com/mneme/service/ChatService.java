@@ -189,6 +189,7 @@ public class ChatService {
                             : java.util.List.of();
                         case "completion" -> completion = payload.path("input");
                         case "done" -> {
+                            control.frame("phase", "{\"stage\":\"persisting\"}");
                             finishAnswer(assistantMessageId, generation, answer.toString(), sourcesJson, candidates, completion);
                             completed = true;
                             control.close();

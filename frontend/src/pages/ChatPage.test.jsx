@@ -569,3 +569,34 @@ test('account changes isolate late reads and deletion receipts from the new acco
   expect(screen.queryByRole('button', { name: '打开对话：会话 A' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: '查看清理任务' })).not.toBeInTheDocument()
 })
+
+
+test.each(['complete', 'failed', 'stopped'])('real phase feedback disappears on %s and never supplies answer text', async terminal => {
+  const stream = deferred()
+  let events
+  streamChat.mockImplementation((_, { onEvent }) => { events = onEvent; return stream.promise })
+  await open(); send(); await act(async () => {})
+  expect(screen.getByRole('status')).toHaveTextContent('正在连接服务并准备上下文…')
+  await act(async () => events('phase', { stage: 'generating' }))
+  expect(screen.getByRole('status')).toHaveTextContent('正在生成回答…')
+  await act(async () => events('phase', { stage: 'verifying' }))
+  expect(screen.getByRole('status')).toHaveTextContent('正在核验引用与结论…')
+  expect(screen.queryByRole('button', { name: '复制回答' })).not.toBeInTheDocument()
+  await act(async () => {
+    events('token', { content: '核验通过的正文' })
+    events('phase', { stage: 'persisting' })
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('正在保存回答…')
+  if (terminal === 'failed') {
+    await act(async () => stream.resolve(Promise.reject(new Error('保存失败'))))
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存失败')
+  } else {
+    await act(async () => {
+      events(terminal === 'stopped' ? 'stopped' : 'done', {})
+      stream.resolve({ status: terminal === 'stopped' ? 'stopped' : 'completed' })
+    })
+  }
+  expect(screen.queryByText('正在保存回答…')).not.toBeInTheDocument()
+  expect(screen.queryByText('正在核验引用与结论…')).not.toBeInTheDocument()
+  expect(await screen.findByText('核验通过的正文')).toBeInTheDocument()
+})
