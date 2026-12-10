@@ -1,3 +1,7 @@
+import type { RefObject } from 'react'
+import type { StreamMemory } from '../../api/generated/chat-stream'
+import type { ChatSessionDeletionReceipt } from '../../api/generated/chat-session'
+import type { ChatCitation, ChatMessage } from './types'
 import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Quote, Sparkles, X } from 'lucide-react'
@@ -7,8 +11,8 @@ import logo from '../../assets/mneme-logo.svg'
 
 const AnswerMarkdown = lazy(() => import('../../components/AnswerMarkdown'))
 
-function answerFailure(message) {
-  const labels = {
+function answerFailure(message: ChatMessage) {
+  const labels: Record<string, string> = {
     CLIENT_DISCONNECTED: '连接已中断，请重试',
     MODEL_TIMEOUT: '模型响应超时，请重试',
     MODEL_ERROR: '模型生成失败，请重试',
@@ -17,7 +21,27 @@ function answerFailure(message) {
     INVALID_CHAT_EVENT: '回答流格式异常，请重试',
   }
 
-  return message.error || t(Object.hasOwn(labels, message.errorCode) ? labels[message.errorCode] : '回答未完成，请重试')
+  return message.error || t(Object.hasOwn(labels, message.errorCode || '') ? labels[message.errorCode || ''] : '回答未完成，请重试')
+}
+
+type Props = {
+  conversationRef: RefObject<HTMLDivElement | null>
+  bottomRef: RefObject<HTMLDivElement | null>
+  switching: boolean
+  historyFailure: unknown
+  canRetryHistory: boolean
+  onRetryHistory: () => void
+  messages: ChatMessage[]
+  onSelectPrompt: (value: string) => void
+  streaming: boolean
+  sessionUnavailable: boolean
+  onRetryAnswer: (text: string) => void
+  onOpenSources: (sources: ChatCitation[]) => void
+  memoryBusy: Record<string, boolean>
+  onResolveMemory: (id: ChatMessage['id'], memory: StreamMemory, action: 'confirm' | 'dismiss') => void
+  onError: (error: string) => void
+  error: string
+  deletionTask: ChatSessionDeletionReceipt | null
 }
 
 export default function ChatMessageList({
@@ -38,7 +62,7 @@ export default function ChatMessageList({
   onError,
   error,
   deletionTask,
-}) {
+}: Props) {
   const suggestedPrompts = [
     t('梳理这份资料的核心结构'),
     t('根据我的薄弱点安排复习'),
@@ -46,7 +70,7 @@ export default function ChatMessageList({
     t('检查我的理解是否准确'),
   ]
 
-  async function copyAnswer(message) {
+  async function copyAnswer(message: ChatMessage) {
     const citations = message.sources?.length
       ? '\n\n' + message.sources.map((source, index) => (
         `[${index + 1}] ${source.document_name || source.document_id} · ${source.page || t('全文')}\n${source.chunk_content || ''}`
@@ -63,8 +87,9 @@ export default function ChatMessageList({
   return (
     <div ref={conversationRef} className="conversation" aria-busy={switching}>
       {switching && <p role="status">{t('正在切换对话…')}</p>}
-      {historyFailure && <FeedbackBlock
+      {!!historyFailure && <FeedbackBlock
         error={t('历史消息加载失败，已保留当前回答和草稿。请重试读取或选择新对话。')}
+        message={undefined}
         onRetry={canRetryHistory ? onRetryHistory : undefined}
       />}
       {!messages.length ? (
@@ -95,15 +120,15 @@ export default function ChatMessageList({
               {message.status === 'failed' && <p role="alert">{answerFailure(message)}{message.content ? ` · ${t('已保留部分回答')}` : ''}</p>}
               {message.content && <button onClick={() => copyAnswer(message)}>{t('复制回答')}</button>}
               {message.status === 'stopped' && message.content && <span role="status">{t('已停止 · 保留部分回答')}</span>}
-              {['failed', 'stopped'].includes(message.status) && message.requestText && (
-                <button disabled={streaming || switching || sessionUnavailable} onClick={() => onRetryAnswer(message.requestText)}>{t('重试')}</button>
+              {['failed', 'stopped'].includes(message.status || '') && message.requestText && (
+                <button disabled={streaming || switching || sessionUnavailable} onClick={() => onRetryAnswer(message.requestText || '')}>{t('重试')}</button>
               )}
             </div>}
             {!!message.sources?.length && (
-              <button className="source-trigger" onClick={() => onOpenSources(message.sources)}><Quote size={15} />{t('查看 ')}{message.sources.length}{t(' 条资料依据')}</button>
+              <button className="source-trigger" onClick={() => onOpenSources(message.sources || [])}><Quote size={15} />{t('查看 ')}{(message.sources || []).length}{t(' 条资料依据')}</button>
             )}
             {message.memoryStatus === 'queued' && <p className="muted" role="status">{t('回答已保存，记忆正在后台处理。')} <Link to="/tasks">{t('查看记忆任务')}</Link> · <Link to="/memory">{t('前往学习记忆确认')}</Link></p>}
-            {!!message.pending?.length && <div className="memory-confirmations">{message.pending.map(memory => (
+            {!!message.pending?.length && <div className="memory-confirmations">{(message.pending || []).map(memory => (
               <div key={memory.temp_id} aria-busy={!!memoryBusy[memory.temp_id]}>
                 <Sparkles size={16} />
                 <span><small>{t('是否记住')}</small>{memory.content}</span>

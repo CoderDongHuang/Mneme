@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
     build: { manifest: true },
     test: {
       environment: 'jsdom',
-      include: ['src/**/*.test.{js,jsx}'],
+      include: ['src/**/*.test.{js,jsx,ts,tsx}'],
       setupFiles: ['./src/test/setup.js'],
     },
     server: {

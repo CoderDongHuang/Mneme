@@ -1,3 +1,9 @@
+import { ApiError } from '../../api/apiError'
+import type { SetStateAction, FormEvent, MouseEvent } from 'react'
+import type { ChatSession, ChatSessionDeletionReceipt } from '../../api/generated/chat-session'
+import type { KnowledgeBase } from '../../api/generated/knowledge-base'
+import type { StreamMemory } from '../../api/generated/chat-stream'
+import type { ActiveRequest, ChatCitation, ChatMessage, Conversation, RetrievalScope } from './types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import useIndependentRead from '../../hooks/useIndependentRead'
@@ -8,20 +14,20 @@ import normalizeChatHistory from './normalizeChatHistory'
 import { emptyFilters } from '../../components/RetrievalFilters'
 import useChatScroll from '../../hooks/useChatScroll'
 
-export default function useChatWorkspace(workspace) {
+export default function useChatWorkspace(workspace: boolean) {
   useI18n();
   const navigate = useNavigate()
   const location = useLocation()
   const [toolsOpen, setToolsOpen] = useState(false)
-  const toolsTrigger = useRef(null)
-  const [toolMode, setToolMode] = useState(() => workspace && new URLSearchParams(window.location.search).has('document') ? 'reader' : null)
+  const toolsTrigger = useRef<HTMLButtonElement>(null)
+  const [toolMode, setToolMode] = useState<string | null>(() => workspace && new URLSearchParams(window.location.search).has('document') ? 'reader' : null)
   useEffect(() => { if (workspace && new URLSearchParams(location.search).has('document')) setToolMode('reader') }, [workspace, location.search])
-  const [renaming, setRenaming] = useState(null)
+  const [renaming, setRenaming] = useState<ChatSession | null>(null)
   const [renameBusy, setRenameBusy] = useState(false)
   const renameLock = useRef(false)
   const [narrow, setNarrow] = useState(window.innerWidth <= 1279)
-  const sessionRead = useIndependentRead(endpoints.sessions, validSessions)
-  const kbRead = useIndependentRead(endpoints.knowledgeBases, validBases)
+  const sessionRead = useIndependentRead<ChatSession[]>(endpoints.sessions, validSessions)
+  const kbRead = useIndependentRead<KnowledgeBase[]>(endpoints.knowledgeBases, validBases)
   const knowledgeBases = kbRead.data || []
   const setSessions = sessionRead.commit
   const sessionUnavailable = sessionRead.data === null || sessionRead.error || sessionRead.loading
@@ -29,33 +35,33 @@ export default function useChatWorkspace(workspace) {
   const initialSelection = useRef(new URLSearchParams(window.location.search).get('session'))
   const [requestedPending, setRequestedPending] = useState(!!initialSelection.current)
   const kbInitialized = useRef(false)
-  const [conversation, setConversation] = useState({ session: null, messages: [] })
+  const [conversation, setConversation] = useState<Conversation>({ session: null, messages: [] })
   const { session: activeSession, messages } = conversation
-  const setMessages = (update) => setConversation(current => ({ ...current, messages: typeof update === 'function' ? update(current.messages) : update }))
+  const setMessages = (update: SetStateAction<ChatMessage[]>) => setConversation(current => ({ ...current, messages: typeof update === 'function' ? update(current.messages) : update }))
   const [switching, setSwitching] = useState(false)
-  const [historyFailure, setHistoryFailure] = useState(null)
+  const [historyFailure, setHistoryFailure] = useState<ChatSession | null>(null)
   const selectionRef = useRef(0)
-  const [selectedKbIds, setSelectedKbIds] = useState([])
-  const [retrievalFilters, setRetrievalFilters] = useState({ ...emptyFilters })
+  const [selectedKbIds, setSelectedKbIds] = useState<string[]>([])
+  const [retrievalFilters, setRetrievalFilters] = useState<RetrievalScope>({ ...emptyFilters })
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1280)
   useEffect(() => { const resize = () => { setNarrow(window.innerWidth <= 1279); setSidebarOpen(window.innerWidth >= 1280) }; window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize) }, [])
   const [kbMenuOpen, setKbMenuOpen] = useState(false)
-  const [sourceDrawer, setSourceDrawer] = useState(null)
+  const [sourceDrawer, setSourceDrawer] = useState<ChatCitation[] | null>(null)
   const [error, setError] = useState('')
-  const [deletionTask, setDeletionTask] = useState(null)
-  const [deletingSessions, setDeletingSessions] = useState([])
+  const [deletionTask, setDeletionTask] = useState<ChatSessionDeletionReceipt | null>(null)
+  const [deletingSessions, setDeletingSessions] = useState<number[]>([])
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const abortRef = useRef(null)
-  const activeRequestRef = useRef(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const activeRequestRef = useRef<ActiveRequest | null>(null)
   const [stopBusy, setStopBusy] = useState(false)
-  const memoryLocks = useRef(new Set())
-  const [memoryBusy, setMemoryBusy] = useState({})
-  const sessionLocks = useRef(new Set())
-  const bottomRef = useRef(null)
-  const conversationRef = useRef(null)
+  const memoryLocks = useRef(new Set<string>())
+  const [memoryBusy, setMemoryBusy] = useState<Record<string, boolean>>({})
+  const sessionLocks = useRef(new Set<number>())
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
   const { unseen, scrollToBottom } = useChatScroll(conversationRef, messages)
   const [compact, setCompact] = useState(window.innerWidth <= 819)
   useEffect(() => {
@@ -65,7 +71,7 @@ export default function useChatWorkspace(workspace) {
   }, [])
   const closeSources = useCallback(() => setSourceDrawer(null), [])
 
-  const chooseSession = useCallback(async (session) => {
+  const chooseSession = useCallback(async (session: ChatSession) => {
     if (abortRef.current || sessionLocks.current.has(session.id)) return
     const selection = ++selectionRef.current
     setSwitching(true)
@@ -124,22 +130,22 @@ export default function useChatWorkspace(workspace) {
     return created
   }
 
-  async function sendMessage(event, retryText) {
+  async function sendMessage(event?: FormEvent, retryText?: string) {
     event?.preventDefault()
     const text = (retryText ?? input).trim()
     if (!text || abortRef.current || kbUnavailable || requestedPending || switching || historyFailure) return
     const controller = new AbortController()
-    const active = { controller, requestId: crypto.randomUUID(), sent: false, stopRequested: false, stopped: false, stopInFlight: false, terminal: false }
+    const active: ActiveRequest = { controller, requestId: crypto.randomUUID(), sent: false, stopRequested: false, stopped: false, stopInFlight: false, terminal: false }
     activeRequestRef.current = active
     abortRef.current = controller
     setError('')
     setInput('')
     setStreaming(true)
     setStopBusy(false)
-    const userMessage = { id: `u-${crypto.randomUUID()}`, role: 'user', content: text }
+    const userMessage: ChatMessage = { id: `u-${crypto.randomUUID()}`, role: 'user', content: text }
     const assistantId = `a-${crypto.randomUUID()}`
     scrollToBottom()
-    const updateAssistant = (changes) => setMessages(current => current.map(message => message.id === assistantId ? { ...message, ...changes } : message))
+    const updateAssistant = (changes: Partial<ChatMessage>) => setMessages(current => current.map(message => message.id === assistantId ? { ...message, ...changes } : message))
     setMessages((current) => [...current, userMessage, { id: assistantId, role: 'assistant', content: '', sources: [], pending: [], status: 'streaming', requestText: text }])
 
     try {
@@ -179,11 +185,12 @@ export default function useChatWorkspace(workspace) {
       setError(current => current === active.stopError ? '' : current)
       updateAssistant({ status: result?.status === 'stopped' ? 'stopped' : 'complete' })
       void sessionRead.refresh()
-    } catch (requestError) {
+    } catch (caught) {
+      const requestError = caught instanceof Error ? caught : new Error(String(caught))
       const stopped = active.stopped
       if (stopped) setError(current => current === active.stopError ? '' : current)
       updateAssistant({ status: stopped ? 'stopped' : 'failed', error: stopped ? '' : requestError.message,
-        errorCode: requestError.payload?.code || (requestError.status === 0 || requestError.name === 'AbortError' ? 'CLIENT_DISCONNECTED' : undefined) })
+        errorCode: (requestError instanceof ApiError ? requestError.payload?.code : undefined) || ((requestError instanceof ApiError && requestError.status === 0) || requestError.name === 'AbortError' ? 'CLIENT_DISCONNECTED' : undefined) })
     } finally {
       if (abortRef.current === controller) {
         setStreaming(false)
@@ -194,7 +201,7 @@ export default function useChatWorkspace(workspace) {
     }
   }
 
-  async function confirmStop(active) {
+  async function confirmStop(active: ActiveRequest) {
     if (activeRequestRef.current !== active || active.terminal || active.stopInFlight || !active.generation) return
     active.stopInFlight = true
     try {
@@ -204,7 +211,8 @@ export default function useChatWorkspace(workspace) {
         active.stopped = true
         active.controller.abort()
       } else if (result?.status !== 'completed') throw new Error(t('停止未确认，请重试；当前回答仍在生成'))
-    } catch (requestError) {
+    } catch (caught) {
+      const requestError = caught instanceof Error ? caught : new Error(String(caught))
       if (activeRequestRef.current === active && !active.terminal) {
         active.stopError = `${t('停止未确认，请重试；当前回答仍在生成')}：${requestError.message}`
         setError(active.stopError)
@@ -225,7 +233,7 @@ export default function useChatWorkspace(workspace) {
     else if (active.generation) void confirmStop(active)
   }
 
-  async function removeSession(event, session) {
+  async function removeSession(event: MouseEvent, session: ChatSession) {
     event.stopPropagation()
     if (abortRef.current || switching || sessionUnavailable || sessionLocks.current.has(session.id)) return
     sessionLocks.current.add(session.id)
@@ -241,23 +249,27 @@ export default function useChatWorkspace(workspace) {
       setSessions((current) => current.filter((item) => item.id !== session.id))
       setConversation(current => current.session?.id === session.id ? { session: null, messages: [] } : current)
       setDeletionTask(receipt)
-    } catch (requestError) { if (mounted.current) setError(requestError.message) }
+    } catch (caught) {
+      const requestError = caught instanceof Error ? caught : new Error(String(caught))
+      if (mounted.current) setError(requestError.message) }
     finally {
       sessionLocks.current.delete(session.id)
       if (mounted.current) setDeletingSessions(current => current.filter(id => id !== session.id))
     }
   }
 
-  async function resolveMemory(messageId, memory, action) {
+  async function resolveMemory(messageId: ChatMessage['id'], memory: StreamMemory, action: 'confirm' | 'dismiss') {
     if (memoryLocks.current.has(memory.temp_id)) return
     memoryLocks.current.add(memory.temp_id)
     setMemoryBusy(current => ({ ...current, [memory.temp_id]: true }))
     try {
       await endpoints.confirmMemory({ ...memory, action })
       setMessages((current) => current.map((message) => message.id === messageId ? {
-        ...message, pending: message.pending.filter((item) => item.temp_id !== memory.temp_id),
+        ...message, pending: (message.pending || []).filter((item) => item.temp_id !== memory.temp_id),
       } : message))
-    } catch (requestError) { setError(requestError.message) }
+    } catch (caught) {
+      const requestError = caught instanceof Error ? caught : new Error(String(caught))
+      setError(requestError.message) }
     finally {
       memoryLocks.current.delete(memory.temp_id)
       setMemoryBusy(current => ({ ...current, [memory.temp_id]: false }))
@@ -265,16 +277,16 @@ export default function useChatWorkspace(workspace) {
   }
 
   const displaySources = sourceDrawer || messages.findLast(message => message.sources?.length)?.sources || []
-  async function rename(event) {
+  async function rename(event: FormEvent) {
     event.preventDefault()
-    if (renameLock.current || sessionUnavailable) return
+    if (renameLock.current || sessionUnavailable || !renaming) return
     renameLock.current = true; setRenameBusy(true)
     try {
-      await endpoints.renameSession(renaming.id, renaming.title)
+      await endpoints.renameSession(renaming.id, (renaming.title || ''))
       setSessions(items => items.map(item => item.id === renaming.id ? { ...item, title: renaming.title } : item))
       setConversation(current => current.session?.id === renaming.id ? { ...current, session: { ...current.session, title: renaming.title } } : current)
       setRenaming(null)
-    } catch (e) { setError(e.message) } finally { renameLock.current = false; setRenameBusy(false) }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)) } finally { renameLock.current = false; setRenameBusy(false) }
   }
   const selectedLabel = (() => {
     if (kbRead.error) return t('资料库暂不可用')

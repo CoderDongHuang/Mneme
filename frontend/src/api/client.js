@@ -1,4 +1,6 @@
-import { validChatEvent } from './chatStreamContract'
+import { readChatStream } from './chatStream'
+import { ApiError } from './apiError'
+export { ApiError } from './apiError'
 import { matchesSchema } from './schemaContract'
 import resultSchema from '../../../contracts/gateway-result.schema.json'
 import profileContract from '../../../contracts/profile.schema.json'
@@ -66,15 +68,6 @@ import { validHealth, validModelSettings, validPersonalProbe, validProviders } f
 import { validSessions, validBases, validKnowledgeBase } from './collectionValidation'
 
 const API_BASE = '/api/v1'
-
-export class ApiError extends Error {
-  constructor(message, status, payload) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-    this.payload = payload
-  }
-}
 
 function randomHex(bytes) {
   const values = new Uint8Array(bytes)
@@ -163,6 +156,9 @@ export async function api(path, options = {}) {
   return parseResponse(response, path)
 }
 
+/** @param {unknown} payload
+ * @param {import('./chatStream').StreamOptions} options
+ */
 export async function streamChat(payload, { signal, onEvent }) {
   const response = await fetch(`${API_BASE}/chat/stream`, {
     method: 'POST',
@@ -177,60 +173,7 @@ export async function streamChat(payload, { signal, onEvent }) {
     throw new ApiError(errorMessage(error, '无法建立流式连接'), response.status, error)
   }
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  let eventName = 'message'
-  let dataLines = []
-  let completed = false
-  let terminalStatus = 'completed'
-  const dispatch = () => {
-    if (!dataLines.length) { eventName = 'message'; return }
-    const raw = dataLines.join('\n')
-    dataLines = []
-    const name = eventName
-    eventName = 'message'
-    let data
-    try { data = JSON.parse(raw) } catch { throw new ApiError('回答流格式异常，请重试', 200, { code: 'INVALID_CHAT_EVENT' }) }
-    if (!validChatEvent(name, data)) throw new ApiError('回答流格式异常，请重试', 200, { code: 'INVALID_CHAT_EVENT' })
-    onEvent(name, data)
-    if (name === 'error') throw new ApiError(data.message || '回答生成失败', 200, data)
-    if (name === 'done') completed = true
-    if (name === 'stopped') { completed = true; terminalStatus = 'stopped' }
-  }
-  const consumeLine = (line) => {
-    line = line.replace(/\r$/, '')
-    if (line.startsWith('event:')) {
-      eventName = line.slice(6).trim()
-    } else if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).replace(/^ /, ''))
-    } else if (!line) {
-      dispatch()
-    }
-  }
-  try {
-    while (!completed) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-      for (const line of lines) {
-        consumeLine(line)
-        if (completed) break
-      }
-    }
-    if (!completed) {
-      buffer += decoder.decode()
-      if (buffer) buffer.split('\n').forEach(consumeLine)
-      dispatch()
-    }
-    if (!completed) throw new ApiError('连接已中断，回答未完成，请重试', 0)
-    return { status: terminalStatus }
-  } finally {
-    try { await reader.cancel?.() } catch { /* the stream may already be closed */ }
-    reader.releaseLock?.()
-  }
+  return readChatStream(response.body, onEvent)
 }
 
 export const endpoints = {
