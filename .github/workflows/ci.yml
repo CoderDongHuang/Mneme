@@ -739,7 +739,7 @@ jobs:
           pip install --require-hashes -r python-agent/requirements.lock
           pip install pip-audit==2.9.0
           for attempt in 1 2 3; do
-            if pip-audit --requirement python-agent/requirements.lock --timeout 60 \
+              if pip-audit --local --timeout 60 \
               --format=json --output=python-audit.json; then
               break
             fi
