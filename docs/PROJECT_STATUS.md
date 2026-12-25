@@ -6,7 +6,7 @@ A20 测评和质量整改已完成。v6 原 80 题在固定评分版本 3 下完
 
 C209 已修复为确定性限定词否决。提示词修复后只对 C209 做了一次原始 Qwen 重跑，Qwen 返回 `supported=false`，新响应保存在 `evaluation/a20_v6_review/private/evaluation_preparation/v6-formal-20261224/fixed_v3/c209_qwen_original_rerun_v2.json`，旧失败记录继续保留。离线回归同时确认模型原始 accepted 时最终 `judge_accepted=false`。本次保守预留 0.093736 美元，累计保守预留 33.914462 美元，仍低于 34 美元上限。新响应的 reason 字段有供应商乱码，但 JSON 结构和布尔结论有效。A20 主项已关闭。按根目录 31 项清单，完整主项剩余 22 项。
 
-更新日期为 2026-12-10。定位为个人与小团队自部署 Beta。
+更新日期为 2026-12-25。定位为个人与小团队自部署 Beta。
 
 ## 2026-12-10 当前综合审查状态
 
