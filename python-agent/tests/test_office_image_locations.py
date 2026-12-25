@@ -5,7 +5,9 @@ from unittest.mock import Mock
 from PIL import Image
 
 from app.knowledge import document_parser, vision
+from app.knowledge.ingestion_report import build_ingestion_report
 from app.knowledge.index_payload import prepare_index_payload
+from app.knowledge.source_payload import citation_sources
 
 
 def image_bytes(seed: int = 0) -> bytes:
@@ -93,6 +95,10 @@ def test_xlsx_images_keep_sheet_names_and_cell_anchors(tmp_path, monkeypatch):
     assert "B3" in output[0].metadata["section"]
     assert "工作表 Details" in output[1].metadata["section"]
     assert "D5" in output[1].metadata["section"]
+    report = {}
+    build_ingestion_report(output, output, "hash", "2026-12-25T00:00:00Z", report)
+    second_sheet = next(page for page in report["pages"] if page["page"] == 2)
+    assert "工作表 Details" in second_sheet["blocks"][0]["section"]
 
 
 def test_docx_images_keep_body_node_and_placement(tmp_path, monkeypatch):
@@ -116,7 +122,8 @@ def test_docx_images_keep_body_node_and_placement(tmp_path, monkeypatch):
     assert "正文段落 2" in output[0].metadata["section"]
     assert "inline" in output[0].metadata["section"]
     assert "表格 1" in output[1].metadata["section"]
-    assert output[0].metadata["page"] < output[1].metadata["page"]
+    assert output[0].metadata.get("page") is None
+    assert output[1].metadata.get("page") is None
 
 
 def test_office_image_location_metadata_survives_index_payload(tmp_path, monkeypatch):
@@ -141,6 +148,9 @@ def test_office_image_location_metadata_survives_index_payload(tmp_path, monkeyp
     assert "第 1 页图片 1" in metadata["section"]
     assert metadata["visual_page"] == 1
     assert metadata["visual_region"]
+    source = citation_sources(payload.indexed_chunks)[0]
+    assert source.page == 1
+    assert "第 1 页图片 1" in source.section
 
 
 def test_missing_office_relationship_exposes_location_boundary(tmp_path, monkeypatch):
@@ -156,4 +166,5 @@ def test_missing_office_relationship_exposes_location_boundary(tmp_path, monkeyp
 
     assert model.call_count == 1
     assert "位置未解析" in output[0].metadata["section"]
+    assert output[0].metadata["parse_warning"]["code"] == "office_image_location_unresolved"
 

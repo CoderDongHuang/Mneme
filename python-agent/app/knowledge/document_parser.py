@@ -955,8 +955,8 @@ def _docx_image_locations(archive: zipfile.ZipFile) -> list[dict]:
             section = f"{block_label} 图片 {image_index}（{placement}，无稳定分页）"
             locations.append({
                 "media": media_path,
-                "page": block_index,
-                "visual_page": block_index,
+                "page": None,
+                "visual_page": None,
                 "visual_region": "",
                 "section": section,
                 "label": section,
@@ -973,7 +973,9 @@ def _office_image_locations(path: Path, archive: zipfile.ZipFile) -> list[dict]:
             return _xlsx_image_locations(archive)
         if extension == ".docx":
             return _docx_image_locations(archive)
-    except (ET.ParseError, KeyError, IndexError, ValueError, AttributeError) as error:
+    except (IngestionCancelled, IngestionLeaseLost):
+        raise
+    except Exception as error:
         logger.warning("Office 图片位置关系读取失败: %s", error)
     return []
 
