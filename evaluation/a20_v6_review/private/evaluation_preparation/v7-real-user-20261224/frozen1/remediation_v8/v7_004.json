@@ -1,0 +1,16 @@
+{
+  "id": "v7_004",
+  "question": "固定时间片与可变时间片分别如何给进程分配时间？",
+  "original_answer_path": "replica/structured2/v7_004.json",
+  "corrected_answer": "[1] 固定时间片：分配给每个进程的时间片相等；可变时间片：根据进程的不同要求，实时修改时间片大小。",
+  "evidence_ids": [
+    "doc_ca646a66f748c310_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

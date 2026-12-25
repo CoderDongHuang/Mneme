@@ -1,0 +1,16 @@
+{
+  "id": "v7_006",
+  "question": "第二题解答中，CE 能决定的完整属性集怎么写？C 和 E 之间有没有函数依赖？",
+  "original_answer_path": "replica/structured2/v7_006.json",
+  "corrected_answer": "[1] CE→ABCDEF。C、E之间没有函数依赖关系。",
+  "evidence_ids": [
+    "doc_9bbdf14f901b55e2_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

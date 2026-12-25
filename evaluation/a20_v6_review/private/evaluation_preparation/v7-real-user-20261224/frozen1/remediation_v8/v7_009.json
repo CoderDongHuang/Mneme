@@ -1,0 +1,16 @@
+{
+  "id": "v7_009",
+  "question": "无头结点循环链表队列第一次入队时，哪两条赋值让新结点自己成环？",
+  "original_answer_path": "replica/structured2/v7_009.json",
+  "corrected_answer": "[1] 第一次入队执行 `rear=s;` 和 `rear->next=rear;`，使新结点自己成环。",
+  "evidence_ids": [
+    "doc_190c58744ba55538_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

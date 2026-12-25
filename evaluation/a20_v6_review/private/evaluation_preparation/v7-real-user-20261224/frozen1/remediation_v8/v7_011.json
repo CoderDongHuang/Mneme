@@ -1,0 +1,16 @@
+{
+  "id": "v7_011",
+  "question": "上轮问的是多道时间图里程序 C 的 I/O。这次想知道，它何时开始、何时结束？",
+  "original_answer_path": "replica/structured2/v7_011.json",
+  "corrected_answer": "[1] 程序 C 的 I/O 从 120 ms 开始，到 160 ms 结束。",
+  "evidence_ids": [
+    "doc_4073b76f69473017_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}
