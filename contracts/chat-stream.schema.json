@@ -356,6 +356,9 @@
           "anyOf": [
             {
               "const": "queued",
+              "enum": [
+                "queued"
+              ],
               "type": "string"
             },
             {
@@ -416,6 +419,9 @@
           "anyOf": [
             {
               "const": true,
+              "enum": [
+                true
+              ],
               "type": "boolean"
             },
             {
@@ -473,6 +479,9 @@
       "properties": {
         "code": {
           "const": "USER_STOPPED",
+          "enum": [
+            "USER_STOPPED"
+          ],
           "title": "Code",
           "type": "string"
         },
