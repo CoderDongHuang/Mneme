@@ -1,7 +1,9 @@
 """Structured document parsing, independent of indexing and publication."""
 
 import csv
+import hashlib
 import math
+import posixpath
 from decimal import Decimal, InvalidOperation
 import xml.etree.ElementTree as ET
 import zipfile
@@ -19,7 +21,7 @@ from app.knowledge.cancellation import check_cancelled, IngestionCancelled, Inge
 from app.knowledge.ocr import recognize_image
 
 logger = setup_logger("ingestion")
-PARSER_VERSION = "mneme-structured-v7"
+PARSER_VERSION = "mneme-structured-v8"
 TABLE_CHUNK_MAX_CHARS = 1200
 TABLE_CHUNK_MAX_ROWS = 50
 SUPPORTED_EXTENSIONS = {
@@ -736,6 +738,246 @@ def _parse_plain(path: Path, source: str) -> list[Document]:
     return [_document(content, source, section=path.stem, chunk_type="text")]
 
 
+_OOXML_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_OOXML_REL_NS_STRICT = "http://purl.oclc.org/ooxml/package/relationships"
+_OOXML_R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_OOXML_R_NS_STRICT = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+_OOXML_A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_OOXML_S_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_OOXML_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_OOXML_WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+_OOXML_XDR_NS = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+
+
+def _archive_xml(archive: zipfile.ZipFile, name: str):
+    with archive.open(name) as stream:
+        return ET.parse(stream).getroot()
+
+
+def _relationship_target(rels_path: str, target: str) -> str:
+    if target.startswith("/"):
+        return posixpath.normpath(target.lstrip("/"))
+    source_path = rels_path.replace("/_rels/", "/")
+    return posixpath.normpath(
+        posixpath.join(posixpath.dirname(source_path), target)
+    )
+
+
+def _archive_relationships(archive: zipfile.ZipFile, rels_path: str) -> dict[str, str]:
+    if rels_path not in archive.namelist():
+        return {}
+    root = _archive_xml(archive, rels_path)
+    relationships = {}
+    for relationship in root:
+        if relationship.tag.rsplit("}", 1)[-1] != "Relationship":
+            continue
+        if relationship.attrib.get("TargetMode", "").lower() == "external":
+            continue
+        relation_id = relationship.attrib.get("Id")
+        target = relationship.attrib.get("Target")
+        if relation_id and target:
+            relationships[relation_id] = _relationship_target(rels_path, target)
+    return relationships
+
+
+def _pptx_image_locations(path: Path) -> list[dict]:
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    presentation = Presentation(str(path))
+    locations = []
+    for slide_index, slide in enumerate(presentation.slides, start=1):
+        check_cancelled()
+        title_shape = slide.shapes.title
+        title = title_shape.text.strip() if title_shape else f"第 {slide_index} 页"
+        image_index = 0
+        for shape, groups in _iter_pptx_shapes(slide.shapes):
+            check_cancelled()
+            if shape.shape_type != MSO_SHAPE_TYPE.PICTURE:
+                continue
+            image_index += 1
+            blip = shape._element.find(f".//{{{_OOXML_A_NS}}}blip")
+            relation_id = None if blip is None else (
+                blip.get(f"{{{_OOXML_R_NS}}}embed")
+                or blip.get(f"{{{_OOXML_R_NS_STRICT}}}embed")
+            )
+            media_path = None
+            if relation_id:
+                relation = slide.part.rels.get(relation_id)
+                target_part = getattr(relation, "target_part", None)
+                if target_part is not None:
+                    media_path = str(target_part.partname).lstrip("/")
+            invalid_group = any(
+                group._element.grpSpPr.xfrm is None
+                or group._element.grpSpPr.xfrm.chOff is None
+                or group._element.grpSpPr.xfrm.chExt is None
+                or group._element.grpSpPr.xfrm.chExt.cx <= 0
+                or group._element.grpSpPr.xfrm.chExt.cy <= 0
+                for group in groups
+            )
+            locations.append({
+                "media": media_path,
+                "page": slide_index,
+                "visual_page": slide_index,
+                "visual_region": "" if invalid_group else _pptx_shape_region(
+                    shape, groups, presentation.slide_width, presentation.slide_height,
+                ),
+                "section": f"第 {slide_index} 页图片 {image_index}（{title}）",
+                "label": f"第 {slide_index} 页图片 {image_index}（{title}）",
+            })
+    return locations
+
+
+def _xml_child_text(element, namespace: str, local_name: str) -> str | None:
+    child = element.find(f"{{{namespace}}}{local_name}")
+    return None if child is None else child.text
+
+
+def _xlsx_anchor_label(anchor) -> str:
+    start = anchor.find(f"{{{_OOXML_XDR_NS}}}from")
+    if start is None:
+        return "绝对位置（无法映射单元格）"
+
+    def cell(node) -> str | None:
+        column = _xml_child_text(node, _OOXML_XDR_NS, "col")
+        row = _xml_child_text(node, _OOXML_XDR_NS, "row")
+        if column is None or row is None:
+            return None
+        column_number = int(column) + 1
+        letters = ""
+        while column_number:
+            column_number, remainder = divmod(column_number - 1, 26)
+            letters = chr(65 + remainder) + letters
+        return f"{letters}{int(row) + 1}"
+
+    start_cell = cell(start)
+    end = anchor.find(f"{{{_OOXML_XDR_NS}}}to")
+    end_cell = cell(end) if end is not None else None
+    if not start_cell:
+        return "位置未解析"
+    return f"{start_cell}:{end_cell}" if end_cell and end_cell != start_cell else start_cell
+
+
+def _xlsx_image_locations(archive: zipfile.ZipFile) -> list[dict]:
+    names = set(archive.namelist())
+    workbook_path = "xl/workbook.xml"
+    if workbook_path not in names:
+        return []
+    workbook = _archive_xml(archive, workbook_path)
+    workbook_rels = _archive_relationships(archive, "xl/_rels/workbook.xml.rels")
+    locations = []
+    for sheet_index, sheet in enumerate(
+        workbook.findall(f".//{{{_OOXML_S_NS}}}sheet"),
+        start=1,
+    ):
+        check_cancelled()
+        relation_id = sheet.get(f"{{{_OOXML_R_NS}}}id") or sheet.get(
+            f"{{{_OOXML_R_NS_STRICT}}}id"
+        )
+        worksheet_path = workbook_rels.get(relation_id or "")
+        sheet_name = sheet.attrib.get("name", f"工作表 {sheet_index}")
+        if not worksheet_path:
+            continue
+        worksheet = _archive_xml(archive, worksheet_path)
+        worksheet_rels_path = posixpath.join(
+            posixpath.dirname(worksheet_path), "_rels", f"{posixpath.basename(worksheet_path)}.rels"
+        )
+        worksheet_rels = _archive_relationships(archive, worksheet_rels_path)
+        image_index = 0
+        for drawing in worksheet.findall(f".//{{{_OOXML_S_NS}}}drawing"):
+            drawing_relation_id = drawing.get(f"{{{_OOXML_R_NS}}}id") or drawing.get(
+                f"{{{_OOXML_R_NS_STRICT}}}id"
+            )
+            drawing_path = worksheet_rels.get(drawing_relation_id or "")
+            if not drawing_path or drawing_path not in names:
+                continue
+            drawing_root = _archive_xml(archive, drawing_path)
+            drawing_rels_path = posixpath.join(
+                posixpath.dirname(drawing_path), "_rels", f"{posixpath.basename(drawing_path)}.rels"
+            )
+            drawing_rels = _archive_relationships(archive, drawing_rels_path)
+            for anchor in drawing_root:
+                check_cancelled()
+                if not anchor.tag.endswith("Anchor"):
+                    continue
+                for picture in anchor.findall(f".//{{{_OOXML_XDR_NS}}}pic"):
+                    blip = picture.find(f".//{{{_OOXML_A_NS}}}blip")
+                    relation_id = None if blip is None else (
+                        blip.get(f"{{{_OOXML_R_NS}}}embed")
+                        or blip.get(f"{{{_OOXML_R_NS_STRICT}}}embed")
+                    )
+                    image_index += 1
+                    media_path = drawing_rels.get(relation_id or "")
+                    anchor_label = _xlsx_anchor_label(anchor)
+                    locations.append({
+                        "media": media_path,
+                        "page": sheet_index,
+                        "visual_page": sheet_index,
+                        "visual_region": "",
+                        "section": f"工作表 {sheet_name} 图片 {image_index}（{anchor_label}）",
+                        "label": f"{sheet_name} 图片 {image_index}（{anchor_label}）",
+                    })
+    return locations
+
+
+def _docx_image_locations(archive: zipfile.ZipFile) -> list[dict]:
+    document_path = "word/document.xml"
+    if document_path not in archive.namelist():
+        return []
+    root = _archive_xml(archive, document_path)
+    relationships = _archive_relationships(archive, "word/_rels/document.xml.rels")
+    body = root.find(f".//{{{_OOXML_W_NS}}}body")
+    if body is None:
+        return []
+    locations = []
+    paragraph_index = 0
+    table_index = 0
+    for block_index, block in enumerate(list(body), start=1):
+        check_cancelled()
+        kind = block.tag.rsplit("}", 1)[-1]
+        if kind == "p":
+            paragraph_index += 1
+            block_label = f"正文段落 {paragraph_index}"
+        elif kind == "tbl":
+            table_index += 1
+            block_label = f"表格 {table_index}"
+        else:
+            block_label = f"正文节点 {block_index}"
+        drawings = block.findall(f".//{{{_OOXML_W_NS}}}drawing")
+        for image_index, drawing in enumerate(drawings, start=1):
+            blip = drawing.find(f".//{{{_OOXML_A_NS}}}blip")
+            relation_id = None if blip is None else (
+                blip.get(f"{{{_OOXML_R_NS}}}embed")
+                or blip.get(f"{{{_OOXML_R_NS_STRICT}}}embed")
+            )
+            media_path = relationships.get(relation_id or "")
+            placement = "inline" if drawing.find(f".//{{{_OOXML_WP_NS}}}inline") is not None else "anchor"
+            section = f"{block_label} 图片 {image_index}（{placement}，无稳定分页）"
+            locations.append({
+                "media": media_path,
+                "page": block_index,
+                "visual_page": block_index,
+                "visual_region": "",
+                "section": section,
+                "label": section,
+            })
+    return locations
+
+
+def _office_image_locations(path: Path, archive: zipfile.ZipFile) -> list[dict]:
+    extension = path.suffix.lower()
+    try:
+        if extension == ".pptx":
+            return _pptx_image_locations(path)
+        if extension in {".xlsx", ".xlsm"}:
+            return _xlsx_image_locations(archive)
+        if extension == ".docx":
+            return _docx_image_locations(archive)
+    except (ET.ParseError, KeyError, IndexError, ValueError, AttributeError) as error:
+        logger.warning("Office 图片位置关系读取失败: %s", error)
+    return []
+
+
 def _parse_office_images(path: Path, source: str) -> list[Document]:
     if not settings.multimodal_enabled or settings.demo_mode:
         return []
@@ -750,23 +992,76 @@ def _parse_office_images(path: Path, source: str) -> list[Document]:
                 if "/media/" in name
                 and Path(name).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
             ]
-            for index, name in enumerate(media[: settings.multimodal_max_images], start=1):
+            locations = _office_image_locations(path, archive)
+            if not locations and media:
+                locations = [
+                    {
+                        "media": name,
+                        "section": f"内嵌图片 {index}（位置未解析）",
+                        "label": f"内嵌图片 {index}（位置未解析）",
+                        "page": None,
+                        "visual_page": None,
+                        "visual_region": "",
+                        "parse_warning": {
+                            "page": 0,
+                            "code": "office_image_location_unresolved",
+                            "section": f"内嵌图片 {index}（位置未解析）",
+                        },
+                    }
+                    for index, name in enumerate(media, start=1)
+                ]
+            described: dict[str, str] = {}
+            descriptions_by_hash: dict[str, str] = {}
+            failed_or_small: set[str] = set()
+            described_count = 0
+            max_images = max(0, int(settings.multimodal_max_images))
+            for location in locations:
                 check_cancelled()
-                image_bytes = archive.read(name)
-                if len(image_bytes) < 10_000:
+                media_path = location.get("media")
+                if not media_path or media_path not in archive.namelist():
+                    output.append(_document(
+                        "", source, page=location.get("page"),
+                        section=location.get("section", "图片位置未解析"),
+                        chunk_type="diagnostic",
+                        parse_warning={
+                            "page": location.get("page", 0) or 0,
+                            "code": "office_image_location_unresolved",
+                            "section": location.get("section", "图片位置未解析"),
+                        },
+                    ))
                     continue
-                check_cancelled()
-                description = describe_image(image_bytes, f"{source} 内嵌图片 {index}")
-                check_cancelled()
+                if media_path not in described and media_path not in failed_or_small:
+                    check_cancelled()
+                    image_bytes = archive.read(media_path)
+                    if len(image_bytes) < 10_000:
+                        failed_or_small.add(media_path)
+                        continue
+                    image_hash = hashlib.sha256(image_bytes).hexdigest()
+                    if image_hash in descriptions_by_hash:
+                        described[media_path] = descriptions_by_hash[image_hash]
+                    else:
+                        if described_count >= max_images:
+                            continue
+                        check_cancelled()
+                        described[media_path] = describe_image(
+                            image_bytes, f"{source} {location.get('label', '内嵌图片')}"
+                        ) or ""
+                        descriptions_by_hash[image_hash] = described[media_path]
+                        described_count += 1
+                        check_cancelled()
+                description = described.get(media_path, "")
                 if description:
-                    output.append(
-                        _document(
-                            description,
-                            source,
-                            section=f"内嵌图片 {index}",
-                            chunk_type="image_vision",
-                        )
-                    )
+                    output.append(_document(
+                        description,
+                        source,
+                        page=location.get("page"),
+                        section=location.get("section", "内嵌图片"),
+                        chunk_type="image_vision",
+                        evidence_type="visual",
+                        visual_page=location.get("visual_page"),
+                        visual_region=location.get("visual_region", ""),
+                        parse_warning=location.get("parse_warning"),
+                    ))
     except (zipfile.BadZipFile, KeyError) as error:
         logger.warning("Office 内嵌图片读取失败: %s", error)
     return output
