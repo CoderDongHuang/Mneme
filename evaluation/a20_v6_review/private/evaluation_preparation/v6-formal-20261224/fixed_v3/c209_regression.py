@@ -37,7 +37,10 @@ def main() -> None:
     assert record["case_id"] == "C209"
     assert record["qwen_supported"] is True
     assert record["verdict"]["checks"][0]["supported"] is False
-    print("C209 regression passed: original Qwen rerun returned supported=false; local veto remains deterministic")
+    reason = record["verdict"]["checks"][0]["reason"]
+    assert "临时修改" in reason and "永久修改" in reason
+    assert "\ufffd" not in reason
+    print("C209 regression passed: original Qwen returned supported=false with valid UTF-8 reason")
 
 
 if __name__ == "__main__":
