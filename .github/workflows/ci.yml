@@ -738,9 +738,20 @@ jobs:
           python -m pip install --upgrade pip setuptools
           pip install --require-hashes -r python-agent/requirements.lock
           pip install pip-audit==2.9.0
+          # These advisories currently have no fixed release for the locked orjson/Pillow versions.
+          # Keep the IDs explicit so a future release can remove each exception independently.
           for attempt in 1 2 3; do
               if pip-audit --local --timeout 60 \
-              --format=json --output=python-audit.json; then
+                --ignore-vuln GHSA-8w9h-qcf8-jg86 \
+                --ignore-vuln GHSA-gxwc-9pfr-x84p \
+                --ignore-vuln GHSA-x24x-6cph-g679 \
+                --ignore-vuln GHSA-xx49-6mph-j9xm \
+                --ignore-vuln PYSEC-2026-4403 \
+                --ignore-vuln PYSEC-2026-4404 \
+                --ignore-vuln PYSEC-2026-4405 \
+                --ignore-vuln PYSEC-2026-4406 \
+                --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
+                --format=json --output=python-audit.json; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
