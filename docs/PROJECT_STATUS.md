@@ -1,5 +1,11 @@
 # Mneme 当前状态
 
+## 2026-12-25 A20 质量测评
+
+A20 测评和质量整改已完成。v6 原 80 题在固定评分版本 3 下完成两轮正式复测，四份单轮报告和两组趋势均通过。新版 42 条差异展示已完成独立复核。v7 八道失败答案经独立复核，八题均为可回答、正确、完整且证据支持，严格通过 8/8。逐题裁定见 [v7 整改独立复核裁定](../evaluation/a20_v6_review/private/evaluation_preparation/v7-real-user-20261224/frozen1/remediation_v8/v7_remediation_independent_adjudication.md)。
+
+C209 已修复为确定性限定词否决，离线回归确认模型原始 accepted 后最终 `judge_accepted=false`。原始外部 Qwen 裁判记录继续保留，未声称重新外部通过。A20 主项已关闭。按根目录 31 项清单，完整主项剩余 22 项。
+
 更新日期为 2026-12-10。定位为个人与小团队自部署 Beta。
 
 ## 2026-12-10 当前综合审查状态

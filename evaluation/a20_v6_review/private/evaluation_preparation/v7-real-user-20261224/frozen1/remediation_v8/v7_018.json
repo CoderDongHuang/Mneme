@@ -1,0 +1,16 @@
+{
+  "id": "v7_018",
+  "question": "上一个问题说的是 DNS 报文首部的标志。它有哪些与递归有关的标志？",
+  "original_answer_path": "replica/structured2/v7_018.json",
+  "corrected_answer": "[1] 与递归有关的标志是“希望递归”和“递归可用”。",
+  "evidence_ids": [
+    "doc_d1711e0d17588bbd_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

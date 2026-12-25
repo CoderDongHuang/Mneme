@@ -31,6 +31,24 @@ def test_supported_claim_requires_literal_quote_and_the_correct_reference(monkey
     assert run(monkeypatch, answer, verdict)[0] == grounding.UNSUPPORTED_ANSWER
 
 
+def test_opposite_qualifier_is_a_deterministic_veto(monkeypatch):
+    state_value = {
+        "intent": "qa",
+        "message": "Morris 遍历修改树结构的方式是什么？",
+        "retrieved_chunks": [{
+            "content": "Morris 遍历过程中临时修改树结构，遍历结束后恢复。"
+        }],
+    }
+    answer = "Morris 遍历过程中永久修改树结构，遍历结束后恢复 [1]。"
+    verdict = {"checks": [{"id": 0, "supported": True, "quotes": [{
+        "citation": 1,
+        "text": "Morris 遍历过程中临时修改树结构，遍历结束后恢复",
+    }]}]}
+    monkeypatch.setattr(grounding, "settings", replace(grounding.settings, demo_mode=False, deterministic_test_llm=False))
+    invoke = AsyncMock(return_value=AIMessage(content=json.dumps(verdict)))
+    assert asyncio.run(grounding.verify_evidence_answer(state_value, answer, invoke)) == grounding.UNSUPPORTED_ANSWER
+
+
 @pytest.mark.parametrize("checks", [[],
     [{"id": 0, "supported": False, "quotes": []}],
     [{"id": 0, "supported": True, "quotes": [{"citation": 1, "text": "invented quote"}]}],

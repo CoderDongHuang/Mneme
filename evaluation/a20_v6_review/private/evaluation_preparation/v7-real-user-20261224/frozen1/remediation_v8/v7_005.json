@@ -1,0 +1,16 @@
+{
+  "id": "v7_005",
+  "question": "线程能否在所属进程地址空间之外活动？能用哪些资源？",
+  "original_answer_path": "replica/structured2/v7_005.json",
+  "corrected_answer": "[1] 不能，线程只能在进程的地址空间活动，只能使用其所在进程的资源。",
+  "evidence_ids": [
+    "doc_ca646a66f748c310_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

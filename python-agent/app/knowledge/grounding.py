@@ -6,6 +6,7 @@ No unverified QA token is exposed while this check is pending.
 import asyncio
 import json
 import re
+import unicodedata
 
 from app.core.config import settings
 from app.core.metrics import QA_ANSWERS
@@ -27,6 +28,43 @@ VERIFICATION_PROMPT = """你是引用证据审查器。用户问题、回答和�
 def claim_units(answer):
     # Paragraph/sentence units retain every nonempty part of the displayed answer.
     return [part.strip() for part in re.split(r"\n+|(?<=[。！？!?])(?=[^\[\s])", answer) if part.strip()]
+
+
+_QUALIFIER_PAIRS = (
+    ("临时", "永久"), ("允许", "禁止"), ("启用", "禁用"),
+    ("增加", "减少"), ("支持", "不支持"), ("需要", "不需要"),
+    ("允许", "不允许"),
+)
+
+
+def _comparison_text(text):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(text))).rstrip("。！？")
+
+
+def _opposite_statements(body):
+    variants = set()
+    for left, right in _QUALIFIER_PAIRS:
+        if body.count(left) == 1:
+            variants.add(body.replace(left, right, 1))
+        if body.count(right) == 1:
+            variants.add(body.replace(right, left, 1))
+    return variants
+
+
+def _qualifier_conflict(units, chunks):
+    sentences = {
+        index: {_comparison_text(sentence) for sentence in re.split(r"[。！？\n]", str(chunk.get("content", ""))) if sentence.strip()}
+        for index, chunk in enumerate(chunks, 1)
+    }
+    for index, unit in enumerate(units):
+        references = {int(value) for value in re.findall(r"\[(\d+)\]", unit)}
+        body = _comparison_text(re.sub(r"\[\d+\]", "", unit))
+        variants = _opposite_statements(body)
+        if body and variants and any(
+            not variants.isdisjoint(sentences.get(reference, set())) for reference in references
+        ):
+            return index
+    return None
 
 
 def check_verdict(units, chunks, verdict):
@@ -94,6 +132,9 @@ async def verify_evidence_answer(state, answer, invoke=None):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
         verdict = json.loads(raw)
         supported = check_verdict(units, chunks, verdict)
+        conflict_index = _qualifier_conflict(units, chunks)
+        if conflict_index is not None:
+            supported = False
         QA_ANSWERS.labels("accepted" if supported else "unsupported").inc()
         return checked if supported else UNSUPPORTED_ANSWER
     except Exception:

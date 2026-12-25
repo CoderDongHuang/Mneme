@@ -1,0 +1,16 @@
+{
+  "id": "v7_014",
+  "question": "讲义中路由选择的两种最短策略是什么？传输层为可靠传送提供了哪三项控制或恢复功能？",
+  "original_answer_path": "replica/structured2/v7_014.json",
+  "corrected_answer": "[1] 路由选择的两种最短策略是传输时间最短和传输路径最短。[1] 传输层为可靠传送提供差错控制、流量控制及故障恢复功能。",
+  "evidence_ids": [
+    "doc_b1827eb32fcf1156_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}

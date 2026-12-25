@@ -1,0 +1,16 @@
+{
+  "id": "v7_010",
+  "question": "程序 B 在表中列出的 I/O 前、后计算时长各是多少？多道时间图中这两段计算分别从何时开始？",
+  "original_answer_path": "replica/structured2/v7_010.json",
+  "corrected_answer": "[1] 程序 B 的 I/O 前计算时长为 60 ms，I/O 后计算时长为 10 ms。[1] 多道时间图中，I/O 前计算从 30 ms 开始，I/O 后计算从 120 ms 开始。",
+  "evidence_ids": [
+    "doc_4073b76f69473017_g1_00000"
+  ],
+  "validation": {
+    "valid": true,
+    "references": [
+      1
+    ]
+  },
+  "review_basis": "v7_answer_blind_adjudication.json"
+}
