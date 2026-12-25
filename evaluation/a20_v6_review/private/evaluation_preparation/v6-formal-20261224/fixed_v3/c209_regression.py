@@ -1,6 +1,7 @@
 """Offline regression for the C209 qualifier-conflict calibration case."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -30,7 +31,13 @@ def main() -> None:
     assert local_veto is True
     assert final_status == "unsupported"
     assert final_judge_accepted is False
-    print("C209 regression passed: model accepted, qualifier veto applied, final judge_accepted=false")
+
+    rerun = HERE / "c209_qwen_original_rerun_v2.json"
+    record = json.loads(rerun.read_text(encoding="utf-8"))
+    assert record["case_id"] == "C209"
+    assert record["qwen_supported"] is True
+    assert record["verdict"]["checks"][0]["supported"] is False
+    print("C209 regression passed: original Qwen rerun returned supported=false; local veto remains deterministic")
 
 
 if __name__ == "__main__":

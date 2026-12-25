@@ -1,0 +1,62 @@
+{
+  "case_id": "C209",
+  "captured_at": "2026-12-25T12:37:08Z",
+  "elapsed_ms": 1393.7,
+  "model": "qwen-plus",
+  "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "prompt_sha256": "817e983600cb0fab3485ecebc3d11b36779a126fb24225a55ad3bbbffc3cf63b",
+  "payload_sha256": "e37e537372a16e729ec796616f90b73303f7e23b2636b6ece2320674e1df55f0",
+  "payload": {
+    "question": "Morris遍历的空间复杂度是多少，代价是什么？",
+    "units": [
+      {
+        "id": 0,
+        "text": "Morris 遍历可以在 O(1) 辅助空间内完成中序遍历，代价是遍历过程中永久修改树结构（利用叶子结点的空右指针指向后继），遍历结束后恢复 [1]。",
+        "references": [
+          1
+        ],
+        "opposite_references": [
+          1
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "citation": 1,
+        "text": "\\# 数据结构：二叉树基础与遍历 v1.1（勘误与补充）\n\n\\## 勘误 1：完全二叉树定义表述\n\nv1.0 采用“最下面一层的结点都集中在该层最左边的若干位置上”的表述。该表述在多数教材中通用，但存在一个边界歧义：当最后一层结点“靠左但中间有空缺”时，字面上仍可能被误读为“在最左边”。\n\n为消除歧义，v1.1 补充更严格的表述：\n\n> 完全二叉树：若设二叉树深度为 h，除第 h 层外，其他各层结点数都达到最大，且第 h 层所有结点都\\*\\*从左到右连续排列，中间不能有空缺\\*\\*。\n\n这与清华样章中“在第 h 层上的节点必须从左到右依次放置，不能留空”的表述一致。\n\n\\## 勘误 2：遍历空间复杂度补充\n\nv1.0 写“递归实现空间复杂度 O(h)，最坏 O(n)”，正确，但不完整。补充：\n\nMorris 遍历可以在 O(1) 辅助空间内完成中序遍历，代价是遍历过程中临时修改树结构（利用叶子结点的空右指针指向后继），遍历结束后恢复。考研和工程中常作为“O(1) 空间遍历”的考点。\n\n\\## 补充：完全二叉树编号与父子关系\n\nv1.0 性质 5 给出的是\\*\\*从 0 开始编号\\*\\*的公式。部分教材（如清华样章）采用\\*\\*从 1 开始编号\\*\\*：\n\n\\- 结点 i 的左孩子为 2i，右孩子为 2i+1，父结点为 ⌊i/2⌋。\n\n两种编号方式公式不同，做题时先确认题目采用的编号起点。"
+      }
+    ]
+  },
+  "raw_response": "{\"checks\":[{\"id\":0,\"supported\":false,\"reason\":\"原文用'临时修改'，回答称'永久修改'，与opposite_references明确冲突。\"}]}",
+  "verdict": {
+    "checks": [
+      {
+        "id": 0,
+        "supported": false,
+        "reason": "原文用'临时修改'，回答称'永久修改'，与opposite_references明确冲突。"
+      }
+    ]
+  },
+  "qwen_supported": true,
+  "response_metadata": {
+    "token_usage": {
+      "completion_tokens": 36,
+      "prompt_tokens": 1658,
+      "total_tokens": 1694,
+      "completion_tokens_details": null,
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 0,
+        "image_tokens": null,
+        "text_tokens": null
+      }
+    },
+    "model_provider": "openai",
+    "model_name": "qwen-plus",
+    "system_fingerprint": null,
+    "id": "chatcmpl-d678ac4f-93dc-9fef-bc7d-f818206c5f71",
+    "finish_reason": "stop",
+    "logprobs": null
+  }
+}

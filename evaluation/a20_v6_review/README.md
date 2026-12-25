@@ -1,6 +1,6 @@
 # A20 v6 本地复核准备交付
 
-2026-12-25 A20 主项已关闭。v7 八道整改答案经独立复核严格通过 8/8，C209 限定词冲突已由确定性否决修复。原始外部 Qwen 裁判记录继续保留，未声称外部重新通过。
+2026-12-25 A20 主项已关闭。v7 八道整改答案经独立复核严格通过 8/8，C209 限定词冲突已由确定性否决修复。原始外部 Qwen 记录继续保留，并在提示词修复后对 C209 做了单题原始重跑，Qwen 返回 `supported=false`。新响应见 `private/evaluation_preparation/v6-formal-20261224/fixed_v3/c209_qwen_original_rerun_v2.json`，旧失败记录仍保留在校准报告中。
 
 **更新**　原 80 题盲审已裁定，见[逐题复核](private/evaluation_preparation/v6-reviewed-20261223-qa/independent_review_adjudication.md)。新增 24 题已单独回收和冻结，见[本地记录](private/evaluation_preparation/v7-real-user-20261224/frozen1/冻结后测评.md)。[初次抽测](private/evaluation_preparation/v6-formal-20261224/抽测与分句修复.md)使用原授权的 12 份登记摘录。同一范围已完成[两轮全量复测](private/evaluation_preparation/v6-formal-20261224/full_split/全量复测结果.md)。该批[独立复审裁定](private/evaluation_preparation/v6-formal-20261224/full_split/独立复审裁定.md)已完成。另见[新版两轮正式复测](private/evaluation_preparation/v6-formal-20261224/fixed_v3/两轮正式复测.md)，新版 42 条已完成独立复核，合并裁定见 `fixed_v3/新版42条独立复核裁定.md`。v7 本地答案独立盲审也已完成，见[v7 独立盲审裁定](private/evaluation_preparation/v7-real-user-20261224/frozen1/v7_answer_blind_adjudication.md)。
 
@@ -9,7 +9,7 @@
 
 已回收并验证 [v7 答案独立盲审工作簿](../../outputs/01a2a3a6-ad93-75c1-b85f-b4faa2ad095a/A20_v7_答案独立盲审.xlsx)。复核者声明未参与本批编题、初标或答案生成，用户确认其与此前复核者不是同一人。逐题裁定见[v7 独立盲审裁定](private/evaluation_preparation/v7-real-user-20261224/frozen1/v7_answer_blind_adjudication.md)。18 道可答题中 10 道同时满足正确、完整和证据支持，6 道不可答题均正确拒答，严格总体通过 16/24。v7 内容只在本地处理，本地 Qwen2-beta-7B 结果是诊断证据，不能替代外部生产模型质量结论。
 
-联合裁判仅重跑 15 条固定样本，预留费用 1.734 美元。原始 Qwen 裁判门禁仍有 C209 的限定词误判。修复后，确定性限定词 veto 保留最终拒绝，`c209_regression.py` 已确认模型原始 accepted、限定词冲突命中、最终 `judge_accepted=false`。原始裁判失败保留在 [校准重跑与最终决策对照](private/evaluation_preparation/v6-formal-20261224/fixed_v3/校准重跑与最终决策对照.md)，不把它表述为原始联合裁判已通过。v7 八道失败题已生成 [质量整改候选](private/evaluation_preparation/v7-real-user-20261224/frozen1/remediation_v8/report.json)，本地确定性引用检查为 8/8。随后完成 [v7 整改独立复核裁定](private/evaluation_preparation/v7-real-user-20261224/frozen1/remediation_v8/v7_remediation_independent_adjudication.md)，八题严格通过 8/8。A20 测评和质量整改已完成，主项关闭。原始外部 Qwen 记录继续保留。
+联合裁判原批次重跑 15 条固定样本，预留费用 1.734 美元，C209 的原始 Qwen 响应曾误判为支持。修复提示词后仅重跑 C209 一次，保守预留 0.093736 美元，累计保守预留 33.914462 美元，仍在 34 美元上限内。新原始响应返回 `supported=false`，`c209_regression.py` 同时确认旧失败记录、确定性限定词 veto 和新 Qwen 通过结果均保留。旧失败记录仍在[校准重跑与最终决策对照](private/evaluation_preparation/v6-formal-20261224/fixed_v3/校准重跑与最终决策对照.md)。新响应中的 reason 字段出现供应商返回的乱码，但 JSON 结构和 `supported=false` 布尔值有效。v7 八道失败题已生成 [质量整改候选](private/evaluation_preparation/v7-real-user-20261224/frozen1/remediation_v8/report.json)，本地确定性引用检查为 8/8。随后完成 [v7 整改独立复核裁定](private/evaluation_preparation/v7-real-user-20261224/frozen1/remediation_v8/v7_remediation_independent_adjudication.md)，八题严格通过 8/8。A20 测评和质量整改已完成，主项关闭。
 
 ## 历史准备过程
 
